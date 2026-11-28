@@ -14622,23 +14622,6 @@ function emailRecordFor(kind, id){
   var l = leads.find(function(x){return x.id===id;});
   return l ? {rec:l, list:'lead', address:l.address||'', price:l.offer||''} : null;
 }
-function emailOfferSectionHTML(l, kind){
-  kind = kind||'lead';
-  var contact = esc((l&&(l.contactEmail||l.email))||'');
-  var hasTeam = getTeamMembers().length>0;
-  return '<div class="detail-section"><div class="detail-section-title">&#9993;&#65039; Email History <span style="font-weight:400;color:var(--text4);font-size:11px">&middot; sent from the CRM</span></div>'
-    + '<div id="email-history-body">'+emailHistoryHTML(l)+'</div></div>'
-    + '<div class="detail-section"><div class="detail-section-title">&#9993;&#65039; Email Offer</div>'
-    + '<div style="display:flex;flex-direction:column;gap:8px">'
-    +   '<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">'
-    +     '<label class="detail-label" style="min-width:66px">Send from</label>'
-    +     '<select id="email-from-select" class="form-input" style="flex:1;min-width:180px;font-size:12px" onchange="rememberEmailFrom(this.value)">'+emailFromOptionsHTML()+'</select>'
-    +     '<a href="#" onclick="event.preventDefault();showTeamManager();" class="detail-link" style="font-size:11px">Manage team</a>'
-    +   '</div>'
-    +   '<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">'
-    +     '<label class="detail-label" style="min-width:66px">Contact email</label>'
-    +     '<input id="email-contact-addr" class="form-input" type="email" placeholder="seller-or-agent@email.com" value="'+contact+'" style="flex:1;min-width:180px;font-size:12px">'
-    +   '</div>'
 var EMAIL_LOG_TYPES = ['Email Offer','Property Questions','Agent Outreach','Emailed'];
 function emailHistoryHTML(rec){
   var rows = ((rec&&rec.activityLog)||[]).filter(function(e){ return EMAIL_LOG_TYPES.indexOf(e.type)>-1; })
@@ -14660,6 +14643,23 @@ function refreshEmailHistory(kind,id){
   var box=document.getElementById('email-history-body'); if(!box) return;
   var ctx=emailRecordFor(kind,id); if(ctx) box.innerHTML=emailHistoryHTML(ctx.rec);
 }
+function emailOfferSectionHTML(l, kind){
+  kind = kind||'lead';
+  var contact = esc((l&&(l.contactEmail||l.email))||'');
+  var hasTeam = getTeamMembers().length>0;
+  return '<div class="detail-section"><div class="detail-section-title">&#9993;&#65039; Email History <span style="font-weight:400;color:var(--text4);font-size:11px">&middot; sent from the CRM</span></div>'
+    + '<div id="email-history-body">'+emailHistoryHTML(l)+'</div></div>'
+    + '<div class="detail-section"><div class="detail-section-title">&#9993;&#65039; Email Offer</div>'
+    + '<div style="display:flex;flex-direction:column;gap:8px">'
+    +   '<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">'
+    +     '<label class="detail-label" style="min-width:66px">Send from</label>'
+    +     '<select id="email-from-select" class="form-input" style="flex:1;min-width:180px;font-size:12px" onchange="rememberEmailFrom(this.value)">'+emailFromOptionsHTML()+'</select>'
+    +     '<a href="#" onclick="event.preventDefault();showTeamManager();" class="detail-link" style="font-size:11px">Manage team</a>'
+    +   '</div>'
+    +   '<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">'
+    +     '<label class="detail-label" style="min-width:66px">Contact email</label>'
+    +     '<input id="email-contact-addr" class="form-input" type="email" placeholder="seller-or-agent@email.com" value="'+contact+'" style="flex:1;min-width:180px;font-size:12px">'
+    +   '</div>'
     +   '<div style="display:flex;gap:8px;flex-wrap:wrap">'
     +     '<button class="btn btn-primary btn-sm" onclick="sendEmailOffer(\''+kind+'\','+l.id+')">&#9993;&#65039; Send Email Offer</button>'
     +     '<button class="btn btn-secondary btn-sm" title="Searches your Gmail for the existing thread — by contact email if you have one, otherwise by the property address" onclick="followUpEmail(\''+kind+'\','+l.id+')">&#128269; Follow Up Email</button>'
@@ -14751,6 +14751,7 @@ function sendEmailOffer(kind, id){
   if(!rec.activityLog) rec.activityLog=[];
   rec.activityLog.push({type:'Email Offer', by:from||((currentUser&&currentUser.name)||'Team'), at:new Date().toISOString(), note:'Offer emailed to '+to+(from?(' (from '+from+')'):''), subject:subject});
   saveContactEmailOnRecord(ctx, to);
+  refreshEmailHistory(kind, id);
   showToast('Offer opened in your mail app for '+to+' — email saved to contact', 'success');
 }
 // Tidies a free-typed note before it goes into an email: fixes spacing, common typos, "i" -> "I",
@@ -14766,7 +14767,6 @@ function cleanNote(t){
     line=line.replace(/\b[A-Za-z']+\b/g,function(w){ var k=w.toLowerCase(); if(k==='i') return 'I'; return fix.hasOwnProperty(k)?fix[k]:w; });
     line=line.replace(/\s+([,.!?;:])/g,'$1').replace(/([,.!?;:])(?=[A-Za-z])/g,'$1 ');
     // common slips: "and lower offer" -> "a lower offer", "would seller" -> "would the seller"
-  refreshEmailHistory(kind, id);
     line=line.replace(/\b(?:and|an)\s+lower\s+offer\b/gi,'a lower offer').replace(/\b(would|will|can|could|does|did|is|are)\s+(seller|owner|buyer)\b/gi,function(m,a,b){return a+' the '+b;});
     // "... close when" / "closing when" = ask for the closing timeline, as its own question
     line=line.replace(/[\s,]*(?:and\s+)?\b(?:close|closing)\s+when\b\??/gi,'. When would the seller like to close?');
@@ -14791,8 +14791,9 @@ function emailComposeAndLog(kind, id, type, subjectBase, bodyFn){
   var subject = subjectBase + (ctx.address?(' at '+ctx.address):'');
   window.location.href = 'mailto:'+encodeURIComponent(to)+'?subject='+encodeURIComponent(subject)+'&body='+encodeURIComponent(body+'\n\n'+buildEmailSignature(from));
   var rec = ctx.rec; if(!rec.activityLog) rec.activityLog=[];
-  rec.activityLog.push({type:type, by:from||((currentUser&&currentUser.name)||'Team'), at:new Date().toISOString(), note:type+' emailed to '+to+(from?(' (from '+from+')'):''), subject:subject});
+  rec.activityLog.push({type:type, by:from||((currentUser&&currentUser.name)||'Team'), at:new Date().toISOString(), note:type+' emailed to '+to+(from?(' (from '+from+')'):'')});
   saveContactEmailOnRecord(ctx, to);
+  refreshEmailHistory(kind, id);
   showToast(type+' opened in your mail app for '+to, 'success');
 }
 function sendQuestionEmail(kind, id){
@@ -14808,7 +14809,6 @@ function sendQuestionEmail(kind, id){
   });
 }
 
-  refreshEmailHistory(kind, id);
 function sendAgentOutreach(kind, id){
   emailComposeAndLog(kind, id, 'Agent Outreach', 'Is your listing still available?', function(ctx){
     var q=[];
