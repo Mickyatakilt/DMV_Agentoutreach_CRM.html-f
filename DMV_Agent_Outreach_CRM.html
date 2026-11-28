@@ -1166,7 +1166,14 @@ function ghlSmsSectionHTML(contactId, kind, id){
 // A placeholder the SMS panel mounts into. Lets the panel appear even when the GHL
 // contact id wasn't stored on the row yet (Task/Nationwide leads) — we look it up live.
 function isPhoneUI(){ return !!(window.matchMedia && window.matchMedia('(max-width:768px)').matches); }
-function ghlSmsSlotHTML(kind,id){ return '<div id="ghl-sms-slot" data-kind="'+kind+'" data-id="'+id+'"></div>'; }
+function ghlSmsSlotHTML(kind,id){ return '<div id="ghl-sms-slot" data-kind="'+kind+'" data-id="'+id+'"></div>'+emailHistorySectionHTML(kind,id); }
+// Email History sits right under Call History (same style, red title). Filled from the lead's activity log.
+function emailHistorySectionHTML(kind,id){
+  var ctx = (typeof emailRecordFor==='function') ? emailRecordFor(kind,id) : null;
+  return '<div class="detail-section"><div class="detail-section-title" style="color:#dc2626">&#9993;&#65039; Email History '
+    + '<span style="font-weight:400;color:#dc2626;font-size:11px">&middot; sent from the CRM</span></div>'
+    + '<div id="email-history-body">'+(ctx?emailHistoryHTML(ctx.rec):'')+'</div></div>';
+}
 function ghlLeadForKind(kind,id){
   if(kind==='task') return (typeof jvLeads!=='undefined'?jvLeads:[]).find(function(x){return x.id===id;});
   return (typeof leads!=='undefined'?leads:[]).find(function(x){return x.id===id;}); // DMV + Nationwide both live in `leads`
@@ -14631,7 +14638,7 @@ function emailHistoryHTML(rec){
     var label = e.type==='Emailed' ? 'Lead emailed to teammate' : ('Email sent \u00b7 '+e.type);
     return '<div style="display:flex;gap:10px;align-items:flex-start;padding:7px 0;border-bottom:1px solid var(--border);font-size:12.5px">'
       +'<span style="font-size:15px">&#9993;&#65039;</span>'
-      +'<div style="flex:1"><div style="font-weight:600;color:#2563eb">'+esc(label)+'</div>'
+      +'<div style="flex:1"><div style="font-weight:600;color:#dc2626">'+esc(label)+'</div>'
       +(e.subject?'<div style="font-size:12px;color:var(--text2)">'+esc(e.subject)+'</div>':'')
       +'<div style="font-size:11px;color:var(--text4)">'+esc(e.note||'')+'</div>'
       +'<div style="font-size:11px;color:var(--text4)">'+esc(fmtSmsTime(e.at))+(e.by?' &middot; by '+esc(e.by):'')+'</div></div></div>';
@@ -14647,9 +14654,7 @@ function emailOfferSectionHTML(l, kind){
   kind = kind||'lead';
   var contact = esc((l&&(l.contactEmail||l.email))||'');
   var hasTeam = getTeamMembers().length>0;
-  return '<div class="detail-section"><div class="detail-section-title">&#9993;&#65039; Email History <span style="font-weight:400;color:var(--text4);font-size:11px">&middot; sent from the CRM</span></div>'
-    + '<div id="email-history-body">'+emailHistoryHTML(l)+'</div></div>'
-    + '<div class="detail-section"><div class="detail-section-title">&#9993;&#65039; Email Offer</div>'
+  return '<div class="detail-section"><div class="detail-section-title">&#9993;&#65039; Email Offer</div>'
     + '<div style="display:flex;flex-direction:column;gap:8px">'
     +   '<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">'
     +     '<label class="detail-label" style="min-width:66px">Send from</label>'
