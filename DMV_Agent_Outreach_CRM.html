@@ -14626,7 +14626,9 @@ function emailOfferSectionHTML(l, kind){
   kind = kind||'lead';
   var contact = esc((l&&(l.contactEmail||l.email))||'');
   var hasTeam = getTeamMembers().length>0;
-  return '<div class="detail-section"><div class="detail-section-title">&#9993;&#65039; Email Offer</div>'
+  return '<div class="detail-section"><div class="detail-section-title">&#9993;&#65039; Email History <span style="font-weight:400;color:var(--text4);font-size:11px">&middot; sent from the CRM</span></div>'
+    + '<div id="email-history-body">'+emailHistoryHTML(l)+'</div></div>'
+    + '<div class="detail-section"><div class="detail-section-title">&#9993;&#65039; Email Offer</div>'
     + '<div style="display:flex;flex-direction:column;gap:8px">'
     +   '<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">'
     +     '<label class="detail-label" style="min-width:66px">Send from</label>'
@@ -14637,6 +14639,27 @@ function emailOfferSectionHTML(l, kind){
     +     '<label class="detail-label" style="min-width:66px">Contact email</label>'
     +     '<input id="email-contact-addr" class="form-input" type="email" placeholder="seller-or-agent@email.com" value="'+contact+'" style="flex:1;min-width:180px;font-size:12px">'
     +   '</div>'
+var EMAIL_LOG_TYPES = ['Email Offer','Property Questions','Agent Outreach','Emailed'];
+function emailHistoryHTML(rec){
+  var rows = ((rec&&rec.activityLog)||[]).filter(function(e){ return EMAIL_LOG_TYPES.indexOf(e.type)>-1; })
+    .sort(function(a,b){ return new Date(b.at)-new Date(a.at); });
+  if(!rows.length) return '<div style="color:var(--text4);font-size:12px;padding:8px 0">No emails sent from the CRM yet.</div>';
+  var inner = rows.map(function(e){
+    var label = e.type==='Emailed' ? 'Lead emailed to teammate' : ('Email sent \u00b7 '+e.type);
+    return '<div style="display:flex;gap:10px;align-items:flex-start;padding:7px 0;border-bottom:1px solid var(--border);font-size:12.5px">'
+      +'<span style="font-size:15px">&#9993;&#65039;</span>'
+      +'<div style="flex:1"><div style="font-weight:600;color:#2563eb">'+esc(label)+'</div>'
+      +(e.subject?'<div style="font-size:12px;color:var(--text2)">'+esc(e.subject)+'</div>':'')
+      +'<div style="font-size:11px;color:var(--text4)">'+esc(e.note||'')+'</div>'
+      +'<div style="font-size:11px;color:var(--text4)">'+esc(fmtSmsTime(e.at))+(e.by?' &middot; by '+esc(e.by):'')+'</div></div></div>';
+  }).join('');
+  return '<div style="font-size:11px;color:var(--text4);margin-bottom:4px">'+rows.length+' email'+(rows.length!==1?'s':'')+' &middot; last: '+esc(fmtSmsTime(rows[0].at))+'</div>'
+    +'<div style="max-height:220px;overflow-y:auto;padding:2px 12px;background:#f8fafc;border:1px solid var(--border);border-radius:10px">'+inner+'</div>';
+}
+function refreshEmailHistory(kind,id){
+  var box=document.getElementById('email-history-body'); if(!box) return;
+  var ctx=emailRecordFor(kind,id); if(ctx) box.innerHTML=emailHistoryHTML(ctx.rec);
+}
     +   '<div style="display:flex;gap:8px;flex-wrap:wrap">'
     +     '<button class="btn btn-primary btn-sm" onclick="sendEmailOffer(\''+kind+'\','+l.id+')">&#9993;&#65039; Send Email Offer</button>'
     +     '<button class="btn btn-secondary btn-sm" title="Searches your Gmail for the existing thread — by contact email if you have one, otherwise by the property address" onclick="followUpEmail(\''+kind+'\','+l.id+')">&#128269; Follow Up Email</button>'
@@ -14726,7 +14749,7 @@ function sendEmailOffer(kind, id){
   // Record who sent it (from-account is record-only; the mail app controls the real sender).
   var rec = ctx.rec;
   if(!rec.activityLog) rec.activityLog=[];
-  rec.activityLog.push({type:'Email Offer', by:from||((currentUser&&currentUser.name)||'Team'), at:new Date().toISOString(), note:'Offer emailed to '+to+(from?(' (from '+from+')'):'')});
+  rec.activityLog.push({type:'Email Offer', by:from||((currentUser&&currentUser.name)||'Team'), at:new Date().toISOString(), note:'Offer emailed to '+to+(from?(' (from '+from+')'):''), subject:subject});
   saveContactEmailOnRecord(ctx, to);
   showToast('Offer opened in your mail app for '+to+' — email saved to contact', 'success');
 }
@@ -14743,6 +14766,7 @@ function cleanNote(t){
     line=line.replace(/\b[A-Za-z']+\b/g,function(w){ var k=w.toLowerCase(); if(k==='i') return 'I'; return fix.hasOwnProperty(k)?fix[k]:w; });
     line=line.replace(/\s+([,.!?;:])/g,'$1').replace(/([,.!?;:])(?=[A-Za-z])/g,'$1 ');
     // common slips: "and lower offer" -> "a lower offer", "would seller" -> "would the seller"
+  refreshEmailHistory(kind, id);
     line=line.replace(/\b(?:and|an)\s+lower\s+offer\b/gi,'a lower offer').replace(/\b(would|will|can|could|does|did|is|are)\s+(seller|owner|buyer)\b/gi,function(m,a,b){return a+' the '+b;});
     // "... close when" / "closing when" = ask for the closing timeline, as its own question
     line=line.replace(/[\s,]*(?:and\s+)?\b(?:close|closing)\s+when\b\??/gi,'. When would the seller like to close?');
@@ -14767,7 +14791,7 @@ function emailComposeAndLog(kind, id, type, subjectBase, bodyFn){
   var subject = subjectBase + (ctx.address?(' at '+ctx.address):'');
   window.location.href = 'mailto:'+encodeURIComponent(to)+'?subject='+encodeURIComponent(subject)+'&body='+encodeURIComponent(body+'\n\n'+buildEmailSignature(from));
   var rec = ctx.rec; if(!rec.activityLog) rec.activityLog=[];
-  rec.activityLog.push({type:type, by:from||((currentUser&&currentUser.name)||'Team'), at:new Date().toISOString(), note:type+' emailed to '+to+(from?(' (from '+from+')'):'')});
+  rec.activityLog.push({type:type, by:from||((currentUser&&currentUser.name)||'Team'), at:new Date().toISOString(), note:type+' emailed to '+to+(from?(' (from '+from+')'):''), subject:subject});
   saveContactEmailOnRecord(ctx, to);
   showToast(type+' opened in your mail app for '+to, 'success');
 }
@@ -14784,6 +14808,7 @@ function sendQuestionEmail(kind, id){
   });
 }
 
+  refreshEmailHistory(kind, id);
 function sendAgentOutreach(kind, id){
   emailComposeAndLog(kind, id, 'Agent Outreach', 'Is your listing still available?', function(ctx){
     var q=[];
