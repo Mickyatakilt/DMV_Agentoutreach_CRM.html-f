@@ -10237,6 +10237,7 @@ function d4dMunaRowHTML(item,inBox){
     +'<td onclick="event.stopPropagation()" style="text-align:center"><input type="checkbox" class="rv-cb" data-kind="'+kind+'" data-id="'+l.id+'"'+(reviewSel.has(rvKey(kind,l.id))?' checked':'')+' onclick="rvToggle(\''+kind+'\','+l.id+',this.checked)"></td>'
     +'<td onclick="'+openFn+'" style="cursor:pointer">'+typeTag+'<a href="'+esc(mapHref)+'" target="_blank" rel="noopener" onclick="event.stopPropagation()" style="color:#2563eb;text-decoration:underline;font-weight:600">'+esc(addr)+'</a> '+pwIcon(addr)+'</td>'
     +'<td style="font-size:12.5px">'+ownerHtml+'</td>'
+    +(inBox?'<td style="font-size:12.5px;white-space:nowrap">'+esc((l.phone||'').trim()||'—')+'</td>':'')
     +'<td style="font-size:12.5px">'+esc(p.city||'&mdash;')+'</td>'
     +'<td style="font-size:12.5px">'+esc(p.state||'&mdash;')+'</td>'
     +'<td style="font-size:12.5px">'+esc(p.zip||'&mdash;')+'</td>'
@@ -10244,7 +10245,30 @@ function d4dMunaRowHTML(item,inBox){
   +'</tr>';
 }
 var d4dMunaOpen={};
-function d4dMunaToggleBox(d){ var was=!!d4dMunaOpen[d]; d4dMunaOpen={}; if(!was) d4dMunaOpen[d]=true; d4dRefreshTab(); }
+function d4dMunaBoxItems(day){ return d4dMunaAllItems().filter(function(it){ return it.l.munaSentAt===day; }); }
+function d4dMunaBoxToggleAll(box,day){
+  var t=box.closest('table'); if(!t) return;
+  t.querySelectorAll('.rv-cb').forEach(function(cb){
+    cb.checked=box.checked;
+    var k=rvKey(cb.getAttribute('data-kind'), +cb.getAttribute('data-id'));
+    if(box.checked) reviewSel.add(k); else reviewSel.delete(k);
+  });
+  rvUpdateBar();
+}
+function d4dMunaBoxExport(day){
+  var items=d4dMunaBoxItems(day);
+  var picked=items.filter(function(it){ return reviewSel.has(rvKey(it.kind,it.l.id)); });
+  var out=picked.length?picked:items;
+  if(!out.length){ showToast('Nothing in this box to export','error'); return; }
+  function cell(v){ v=(v==null?'':String(v)); return /[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v; }
+  var csv='Name,Address,Phone\r\n'+out.map(function(it){ return cell(d4dMunaFullName(it))+','+cell(d4dMunaFullAddr(it))+','+cell((it.l.phone||'').trim()); }).join('\r\n')+'\r\n';
+  var fname='muna-sent-'+day+'-'+out.length+'-leads.csv';
+  var blob=new Blob(['\ufeff'+csv],{type:'text/csv;charset=utf-8;'}), url=URL.createObjectURL(blob);
+  var a=document.createElement('a'); a.href=url; a.download=fname; a.style.display='none'; document.body.appendChild(a); a.click();
+  setTimeout(function(){ URL.revokeObjectURL(url); document.body.removeChild(a); },1500);
+  showToast('Downloaded '+out.length+' lead'+(out.length!==1?'s':'')+(picked.length?' (selected)':' (whole box)')+': '+fname,'success');
+}
+function d4dMunaToggleBox(d){ reviewSel.clear(); var was=!!d4dMunaOpen[d]; d4dMunaOpen={}; if(!was) d4dMunaOpen[d]=true; d4dRefreshTab(); }
 function d4dMunaLocalDate(){ var d=new Date(); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
 function d4dMunaFmtDate(iso){ var m=String(iso||'').match(/^(\d{4})-(\d{2})-(\d{2})/); if(!m) return iso||''; return new Date(+m[1],+m[2]-1,+m[3]).toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric',year:'numeric'}); }
 function d4dMunaAllItems(){
@@ -10313,7 +10337,7 @@ function renderD4DMunaTabHTML(){
     ? '<div class="empty"><div class="empty-icon">&#10145;&#65039;</div><h3>No leads waiting &mdash; click Send to Muna on a D4D lead or in the Send Mail tab to add some</h3></div>'
     : '<div style="font-size:12px;font-weight:800;text-transform:uppercase;letter-spacing:.4px;color:#c2410c;margin:4px 0 8px">Ready to send &middot; '+ready.length+'</div>'
       +'<div class="table-container"><div class="table-wrap"><table>'
-      +'<thead><tr><th style="width:30px;text-align:center"><input type="checkbox" title="Select all" onclick="rvToggleAll(this.checked)"></th><th>Property</th><th>Owner</th><th>City</th><th>State</th><th>Zip</th><th></th></tr></thead><tbody>'
+      +'<thead><tr><th style="width:30px;text-align:center"><input type="checkbox" title="Select all" onclick="d4dMunaBoxToggleAll(this)"></th><th>Property</th><th>Owner</th><th>City</th><th>State</th><th>Zip</th><th></th></tr></thead><tbody>'
       + ready.map(function(it){ return d4dMunaRowHTML(it,false); }).join('')
       +'</tbody></table></div></div>';
   var groups={}; sent.forEach(function(it){ (groups[it.l.munaSentAt]=groups[it.l.munaSentAt]||[]).push(it); });
@@ -10335,7 +10359,12 @@ function renderD4DMunaTabHTML(){
         +'<span class="pb-bt-cnt">'+arr.length.toLocaleString()+' lead'+(arr.length!==1?'s':'')+'</span>'
         +'<span class="pb-bt-scrape" style="background:#ffedd5;color:#9a3412">Sent to Muna</span>'
         +'<span class="pb-detail-close" onclick="d4dMunaToggleBox(\''+d+'\')">&#10005; Close</span></div>'
-      +'<div class="table-container"><div class="table-wrap"><table><thead><tr><th>Property</th><th>Owner</th><th>City</th><th>State</th><th>Zip</th><th></th></tr></thead><tbody>'
+      +'<div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:10px 14px">'
+        +'<span class="muna-box-count" style="font-size:13px;font-weight:600;color:var(--text2)">0 selected</span>'
+        +'<button class="btn btn-sm" onclick="event.stopPropagation();d4dMunaBoxExport(\''+d+'\')" style="font-weight:700;background:#0f766e;color:#fff;border:1px solid #0f766e">&#11015;&#65039; Export CSV (Name, Address, Phone)</button>'
+        +'<span style="font-size:12px;color:var(--text3)">Tick the leads you want, or tick the top box for all. With none ticked, it exports the whole box.</span>'
+      +'</div>'
+      +'<div class="table-container"><div class="table-wrap"><table class="muna-box-table" data-day="'+esc(d)+'"><thead><tr><th style="width:30px;text-align:center"><input type="checkbox" title="Select all in this box" onclick="d4dMunaBoxToggleAll(this,\''+d+'\')"></th><th>Property</th><th>Owner</th><th>Phone</th><th>City</th><th>State</th><th>Zip</th><th></th></tr></thead><tbody>'
         +arr.map(function(it){ return d4dMunaRowHTML(it,true); }).join('')+'</tbody></table></div></div>'
     +'</div>';
   }).join('');
@@ -11380,6 +11409,7 @@ function rvUpdateBar(){
   var mu=document.getElementById('d4d-muna-btn'); if(mu) mu.disabled=(n===0);
   var mur=document.getElementById('d4d-muna-remove-btn'); if(mur) mur.disabled=(n===0);
   var mcs=document.getElementById('d4d-muna-csv-btn'); if(mcs) mcs.disabled=(n===0);
+  document.querySelectorAll('.muna-box-count').forEach(function(el){ var d=el.closest('.pb-detail'); var c=d?d.querySelectorAll('.rv-cb:checked').length:0; el.textContent=c+' selected'; });
 }
 // Bulk-remove every selected Review/D4D row in one go (soft-delete, same as the
 // single-lead Delete button, with an undo toast). Works across leads + tasks.
