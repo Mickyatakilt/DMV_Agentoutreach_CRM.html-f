@@ -8704,7 +8704,7 @@ function hoRender(){
       +'<div style="font-size:12px;color:#92400e;margin:2px 0 8px">'+esc(h.reason||'')+' <span style="color:var(--text3)">\u00b7 '+esc(when)+'</span></div>'
       +'<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center"><button class="btn btn-primary btn-sm" onclick="hoGo('+(h.lead_id||0)+',\''+esc(h.audience||'')+'\')" style="font-weight:700">Open lead</button>'
       +'<button class="btn btn-secondary btn-sm" onclick="hoHandled('+h.id+')" style="font-weight:700">\u2713 Handled</button>'
-      +'<button class="btn btn-sm" onclick="hoDelete('+h.id+','+(h.lead_id||0)+')" title="Delete this lead from the CRM and clear the handoff" style="font-weight:700;background:#fee2e2;color:#991b1b;border:1px solid #fca5a5">\uD83D\uDDD1 Delete</button>'+hoAssignSelect(h)+'</div></div>';
+      +'<button class="btn btn-sm" onclick="hoDelete('+h.id+','+(h.lead_id||0)+')" title="Delete this lead from the CRM and clear the handoff" style="font-weight:700;background:#fee2e2;color:#991b1b;border:1px solid #fca5a5">\uD83D\uDDD1 Delete</button>'+hoTrainBtn(h)+hoAssignSelect(h)+'</div></div>';
   }).join('');
 }
 var hoFilter='open';
@@ -8723,7 +8723,7 @@ async function renderHandoffsTab(){
       +'<td style="max-width:280px"><div style="font-weight:600">'+esc(h.reason||'')+'</div>'+(h.transcript?'<details style="margin-top:4px"><summary style="cursor:pointer;font-size:12px;color:var(--accent)">Last texts</summary><div style="white-space:pre-wrap;font-size:12px;color:var(--text2);margin-top:4px">'+esc(h.transcript)+'</div></details>':'')+'</td>'
       +'<td>'+hoAssignSelect(h)+'</td><td>'+st+'</td>'
       +'<td style="white-space:nowrap"><button class="btn btn-primary btn-sm" onclick="hoGo('+(h.lead_id||0)+',\''+esc(h.audience||'')+'\')">Open lead</button> '
-      +(h.seen_at?'<button class="btn btn-secondary btn-sm" onclick="hoReopen('+h.id+')">Reopen</button>':'<button class="btn btn-secondary btn-sm" onclick="hoHandled('+h.id+')">&#10003; Handled</button>')+'</td></tr>';
+      +(h.seen_at?'<button class="btn btn-secondary btn-sm" onclick="hoReopen('+h.id+')">Reopen</button>':'<button class="btn btn-secondary btn-sm" onclick="hoHandled('+h.id+')">&#10003; Handled</button>')+' '+hoTrainBtn(h)+'</td></tr>';
   }).join(''):'<tr><td colspan="6" style="text-align:center;color:var(--text3);padding:24px">Nothing here.</td></tr>';
   host.innerHTML='<div style="display:flex;gap:6px;margin-bottom:10px;flex-wrap:wrap">'+fb('open','Open ('+open.length+')')+fb('done','Handled ('+done.length+')')+fb('all','All ('+hoAllRows.length+')')+'</div>'
     +'<div class="table-container" style="padding:0"><div class="table-wrap"><table><thead><tr><th>When</th><th>Wholesaler</th><th>Why / texts</th><th>Assigned to</th><th>Status</th><th></th></tr></thead><tbody>'+body+'</tbody></table></div></div>';
@@ -8743,6 +8743,73 @@ function hoGo(leadId, aud){
   hoToggle(false);
   aud=String(aud||'').toLowerCase();
   var id=+leadId, task=id?(jvLeads||[]).filter(function(x){return +x.id===id;})[0]:null;
+// ---- Train the bot from a handoff (Nov 30): write what the bot should do; saved into THAT bot's live training notes ----
+var HO_BOTS=[['listing','Listing bot'],['realtor','Realtor bot'],['seller','Seller bot'],['jv','JV / wholesaler bot'],['d4d','D4D bot']];
+// Listing handoffs are stored under audience "realtor" but their reason starts with "LISTING BOT:", so the tag decides.
+function hoBotFor(h){
+  if(/^\s*LISTING BOT/i.test(h.reason||'')) return 'listing';
+  var a=String(h.audience||'').toLowerCase(); return ['realtor','seller','jv','d4d'].indexOf(a)>-1?a:'jv';
+}
+function hoTrainBtn(h){
+  var done=h.trained_at?'<span title="Training note saved to the '+esc(h.trained_audience||'')+' bot" style="font-size:11px;font-weight:800;color:#166534;background:#dcfce7;border-radius:10px;padding:2px 8px;margin-left:4px">&#127891; Trained</span>':'';
+  return '<button class="btn btn-sm" onclick="hoTrainOpen('+h.id+')" title="Tell the bot what it should do next time" style="font-weight:700;background:#eef2ff;color:#3730a3;border:1px solid #c7d2fe">&#127891; Train bot</button>'+done;
+}
+// Loads the whole text thread (live from GHL; falls back to the saved last texts) into the Train window.
+async function hoThreadLoad(h){
+  var body=document.getElementById('ho-train-thread'); if(!body) return;
+  function fallback(note){ if(!document.getElementById('ho-train-thread')) return; body.innerHTML=(note?'<div style="font-size:11.5px;color:#64748b;margin-bottom:6px">'+esc(note)+'</div>':'')+'<div style="white-space:pre-wrap;font-size:13px;background:#f8fafc;border-radius:8px;padding:10px">'+esc(h.transcript||'No saved texts.')+'</div>'; }
+  if(!h.ghl_contact_id){ fallback('Showing the saved last texts.'); return; }
+  try{
+    var r=await ghlConvoFetch({contactId:h.ghl_contact_id}); var d=await r.json().catch(function(){return {};});
+    if(!document.getElementById('ho-train-thread')) return;
+    if(!d||!d.ok||!d.messages||!d.messages.length){ fallback('Could not load the live thread, showing the saved last texts.'); return; }
+    body.innerHTML=renderSmsThread(d.messages); body.scrollTop=body.scrollHeight;
+  }catch(e){ fallback('Could not load the live thread, showing the saved last texts.'); }
+}
+function hoTrainOpen(id){
+  var h=(hoList||[]).concat(hoAllRows||[]).find(function(x){return +x.id===+id;}); if(!h) return;
+  var old=document.getElementById('ho-train'); if(old) old.remove();
+  var bot=hoBotFor(h), lines=String(h.transcript||'').split('\n').filter(Boolean).slice(-6).join('\n');
+  var o=document.createElement('div'); o.id='ho-train';
+  o.style.cssText='position:fixed;inset:0;z-index:99999;background:rgba(15,23,42,.55);display:flex;align-items:center;justify-content:center;padding:14px';
+  o.innerHTML='<div style="background:var(--surface,#fff);color:var(--text1,#0f172a);border-radius:16px;max-width:560px;width:100%;max-height:92vh;overflow:auto;padding:18px;box-shadow:0 20px 60px rgba(0,0,0,.35)">'
+    +'<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px"><b style="font-size:16px">&#127891; Train the bot</b><button class="ho-x" onclick="document.getElementById(\'ho-train\').remove()" style="color:#475569;background:#f1f5f9">&#10005;</button></div>'
+    +'<div style="font-size:12.5px;color:#92400e;margin-bottom:6px"><b>'+esc(h.name||h.phone||'')+'</b> &middot; '+esc(h.reason||'')+'</div>'
+    +'<div style="font-size:12px;font-weight:800;color:var(--accent);margin-bottom:4px">&#128172; Text thread</div><div id="ho-train-thread" style="max-height:230px;overflow:auto;background:#f8fafc;border-radius:10px;padding:8px;margin-bottom:10px"><div style="color:#64748b;font-size:12px">Loading texts&hellip;</div></div>'
+    +'<label style="font-size:12px;font-weight:800">Send this lesson to</label>'
+    +'<select id="ho-train-bot" style="width:100%;padding:8px;border-radius:8px;border:1px solid #cbd5e1;margin:3px 0 10px;font-weight:700">'+HO_BOTS.map(function(b){ return '<option value="'+b[0]+'"'+(b[0]===bot?' selected':'')+'>'+b[1]+(b[0]===bot?' (auto-picked)':'')+'</option>'; }).join('')+'</select>'
+    +'<label style="font-size:12px;font-weight:800">What should the bot do when this happens? <span style="font-weight:600;color:#64748b">(write the exact reply you want, or say "hand off to me")</span></label>'
+    +'<textarea id="ho-train-note" rows="4" maxlength="1000" placeholder="Example: When the agent says go look at it and make an offer, reply: Thanks, we will take a look and get back to you." style="width:100%;padding:8px;border-radius:8px;border:1px solid #cbd5e1;margin:3px 0 10px;font:inherit;box-sizing:border-box"></textarea>'
+    +'<label style="font-size:12px;font-weight:800">General rule for next time <span style="font-weight:600;color:#64748b">(optional)</span></label>'
+    +'<textarea id="ho-train-rule" rows="2" maxlength="350" placeholder="Optional: the pattern, so it applies to similar messages too." style="width:100%;padding:8px;border-radius:8px;border:1px solid #cbd5e1;margin:3px 0 12px;font:inherit;box-sizing:border-box"></textarea>'
+    +'<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><button id="ho-train-save" class="btn btn-primary" onclick="hoTrainSave('+h.id+')" style="font-weight:800">&#128190; Save to bot training</button>'
+    +'<span style="font-size:11.5px;color:#64748b">Goes live right away. Then mark the lead Handled or Delete it.</span></div>'
+    +'<div style="margin-top:10px;font-size:11.5px;color:#92400e;background:#fffbeb;border-radius:8px;padding:8px">Heads up: this teaches the bot&#39;s written replies. Its fixed rules (STOP, call me, price questions, pictures) still run first and can win. To make the bot stay silent, ask Mike to add a hard rule.</div></div>';
+  document.body.appendChild(o); hoThreadLoad(h);
+  setTimeout(function(){ var t=document.getElementById('ho-train-note'); if(t) t.focus(); },50);
+}
+async function hoTrainSave(id){
+  var h=(hoList||[]).concat(hoAllRows||[]).find(function(x){return +x.id===+id;}); if(!h) return;
+  var note=(document.getElementById('ho-train-note').value||'').trim(), rule=(document.getElementById('ho-train-rule').value||'').trim();
+  var bot=document.getElementById('ho-train-bot').value;
+  if(note.length<3){ showToast('Write what the bot should do first','error'); return; }
+  var them=String(h.transcript||'').split('\n').filter(function(x){return /^Them:/i.test(x);}).slice(-1)[0]||'';
+  var situation=((h.reason||'')+(them?' | '+them:'')).slice(0,780);
+  var full=note+(rule?' RULE: '+rule:'');
+  var btn=document.getElementById('ho-train-save'); btn.disabled=true; btn.textContent='Saving...';
+  try{
+    var r=await fetch(SUPABASE_URL+'/functions/v1/handoff-train',{method:'POST',
+      headers:{'apikey':SUPABASE_KEY,'Authorization':'Bearer '+sbAuthToken(),'Content-Type':'application/json'},
+      body:JSON.stringify({handoff_id:h.id,audience:bot,note:full,situation:situation,by:hoMe()})});
+    var d=await r.json().catch(function(){return {};});
+    if(!r.ok||!d.ok) throw new Error(d.error||('HTTP '+r.status));
+    h.trained_at=new Date().toISOString(); h.trained_audience=bot;
+    var bn=(HO_BOTS.find(function(b){return b[0]===bot;})||[0,bot])[1];
+    document.getElementById('ho-train').remove();
+    showToast('Saved to the '+bn+' training. It is live now.','success');
+    hoRender(); if(activeSection==='dashboard' && dashTab==='handoffs') renderHandoffsTab();
+  }catch(e){ btn.disabled=false; btn.innerHTML='&#128190; Save to bot training'; showToast('Could not save: '+e.message,'error'); }
+}
   if(task){ setSection('outreach'); setTab('jvleads'); setTimeout(function(){ openJVDetail(task.id); },150); return; }
   var hl=id?(leads||[]).filter(function(x){return +x.id===id;})[0]:null;
   if(aud==='d4d' || (hl && isD4DRow(hl))) setSection('d4d');
