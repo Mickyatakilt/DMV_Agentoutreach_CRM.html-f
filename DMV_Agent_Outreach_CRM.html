@@ -8728,21 +8728,6 @@ async function renderHandoffsTab(){
   host.innerHTML='<div style="display:flex;gap:6px;margin-bottom:10px;flex-wrap:wrap">'+fb('open','Open ('+open.length+')')+fb('done','Handled ('+done.length+')')+fb('all','All ('+hoAllRows.length+')')+'</div>'
     +'<div class="table-container" style="padding:0"><div class="table-wrap"><table><thead><tr><th>When</th><th>Wholesaler</th><th>Why / texts</th><th>Assigned to</th><th>Status</th><th></th></tr></thead><tbody>'+body+'</tbody></table></div></div>';
 }
-async function hoReopen(id){
-  try{ await sbFetch('bot_handoffs?id=eq.'+id,'PATCH',{seen_at:null,handled_by:''}); }catch(e){ showToast('Could not reopen','error'); return; }
-  hoLoad(); renderHandoffsTab();
-}
-function hoToggle(open){
-  hoOpenP=(open===undefined)?!hoOpenP:open;
-  var p=document.getElementById('ho-panel'); if(p) p.classList.toggle('open',hoOpenP);
-  var t=document.getElementById('ho-toast'); if(t) t.classList.remove('on');
-}
-// Where a bot handoff opens: JV -> Facebook Scrape; Seller / Realtor -> Tasks tab; D4D -> D4D tab.
-// New seller/realtor handoffs are Tasks (jv_leads, ms-timestamp ids); older seller handoffs still point at a normal lead.
-function hoGo(leadId, aud){
-  hoToggle(false);
-  aud=String(aud||'').toLowerCase();
-  var id=+leadId, task=id?(jvLeads||[]).filter(function(x){return +x.id===id;})[0]:null;
 // ---- Train the bot from a handoff (Nov 30): write what the bot should do; saved into THAT bot's live training notes ----
 var HO_BOTS=[['listing','Listing bot'],['realtor','Realtor bot'],['seller','Seller bot'],['jv','JV / wholesaler bot'],['d4d','D4D bot']];
 // Listing handoffs are stored under audience "realtor" but their reason starts with "LISTING BOT:", so the tag decides.
@@ -8810,6 +8795,21 @@ async function hoTrainSave(id){
     hoRender(); if(activeSection==='dashboard' && dashTab==='handoffs') renderHandoffsTab();
   }catch(e){ btn.disabled=false; btn.innerHTML='&#128190; Save to bot training'; showToast('Could not save: '+e.message,'error'); }
 }
+async function hoReopen(id){
+  try{ await sbFetch('bot_handoffs?id=eq.'+id,'PATCH',{seen_at:null,handled_by:''}); }catch(e){ showToast('Could not reopen','error'); return; }
+  hoLoad(); renderHandoffsTab();
+}
+function hoToggle(open){
+  hoOpenP=(open===undefined)?!hoOpenP:open;
+  var p=document.getElementById('ho-panel'); if(p) p.classList.toggle('open',hoOpenP);
+  var t=document.getElementById('ho-toast'); if(t) t.classList.remove('on');
+}
+// Where a bot handoff opens: JV -> Facebook Scrape; Seller / Realtor -> Tasks tab; D4D -> D4D tab.
+// New seller/realtor handoffs are Tasks (jv_leads, ms-timestamp ids); older seller handoffs still point at a normal lead.
+function hoGo(leadId, aud){
+  hoToggle(false);
+  aud=String(aud||'').toLowerCase();
+  var id=+leadId, task=id?(jvLeads||[]).filter(function(x){return +x.id===id;})[0]:null;
   if(task){ setSection('outreach'); setTab('jvleads'); setTimeout(function(){ openJVDetail(task.id); },150); return; }
   var hl=id?(leads||[]).filter(function(x){return +x.id===id;})[0]:null;
   if(aud==='d4d' || (hl && isD4DRow(hl))) setSection('d4d');
