@@ -514,6 +514,9 @@
   .em-badge{position:absolute;top:-8px;right:-4px;min-width:24px;height:24px;border-radius:12px;background:#dc2626;color:#fff;font-size:13px;font-weight:800;display:flex;align-items:center;justify-content:center;padding:0 6px;border:2px solid #fff;}
   .em-panel{position:fixed;right:22px;bottom:146px;z-index:366;width:420px;max-width:calc(100vw - 32px);max-height:70vh;background:var(--surface);border:1px solid var(--border);border-radius:16px;box-shadow:0 20px 60px rgba(0,0,0,.3);display:none;flex-direction:column;overflow:hidden;}
   .em-panel.open{display:flex;}
+  .em-toast{position:fixed;right:22px;bottom:150px;z-index:365;width:340px;max-width:calc(100vw - 32px);background:#fff;color:#0f172a;border:1px solid #bfdbfe;border-left:5px solid #2563eb;border-radius:12px;padding:12px 14px;box-shadow:0 14px 40px rgba(15,23,42,.35);display:none;}
+  .em-toast.on{display:block;} .em-toast .t{font-weight:800;font-size:14px;} .em-toast .s{font-size:12px;color:#64748b;margin:2px 0 4px;} .em-toast .p{font-size:13px;margin:0 0 8px;max-height:54px;overflow:hidden;} .em-toast .small{font-size:11px;color:#64748b;margin-top:6px;}
+  .em-toast .a{display:flex;gap:6px;flex-wrap:wrap;} .em-toast .a button{border:none;border-radius:8px;padding:7px 12px;font-weight:700;font-size:12.5px;cursor:pointer;background:#2563eb;color:#fff;} .em-toast .a button.g{background:#e2e8f0;color:#0f172a;} .em-toast .a button.ok{background:#16a34a;color:#fff;}
   .em-head{background:linear-gradient(135deg,#2563eb,#1d4ed8);color:#fff;padding:14px 16px;display:flex;justify-content:space-between;align-items:center;}
   .em-head small{display:block;opacity:.9;font-weight:500;font-size:11px;}
   .em-x{background:rgba(255,255,255,.25);border:none;color:#fff;width:28px;height:28px;border-radius:8px;cursor:pointer;}
@@ -8952,7 +8955,7 @@ function renderInbox(){
   }
   var groups=ibFiltered(), all=ibGroups(), totalUnread=all.reduce(function(n,g){return n+g.unread;},0);
   var sel=all.find(function(g){return g.key===ibSel;});
-  var chips=[['all','All'],['unread','Unread'+(totalUnread?' ('+totalUnread+')':'')],['mike','Mike'],['biruk','Biruk']].map(function(c){ return '<span class="ib-chip'+(ibFilter===c[0]?' on':'')+'" onclick="ibSetFilter(\''+c[0]+'\')">'+c[1]+'</span>'; }).join('');
+  var chips=[['all','All'],['unread','Unread'+(totalUnread?' ('+totalUnread+')':'')]].concat(crmMyKey()?[]:[['mike','Mike'],['biruk','Biruk']]).map(function(c){ return '<span class="ib-chip'+(ibFilter===c[0]?' on':'')+'" onclick="ibSetFilter(\''+c[0]+'\')">'+c[1]+'</span>'; }).join('');
   var list=groups.length?groups.map(function(g){
       var lb=ibLabel(g), ini=(lb.n||'?').replace(/[^A-Za-z0-9 ]/g,'').trim().split(/\s+/).slice(0,2).map(function(w){return w.charAt(0).toUpperCase();}).join('')||'?';
       var pv=(g.last.direction==='in'?'':'You: ')+(g.last.direction==='in'?cvTrim(g.last.body):String(g.last.body||'')).replace(/\s+/g,' ').slice(0,90)||String(g.last.subject||'');
@@ -8966,7 +8969,7 @@ function renderInbox(){
       +(canReply?'<button class="btn btn-secondary btn-sm" onclick="ibOpenLead()">Open lead</button>':'')+'<button class="btn btn-secondary btn-sm ib-back" onclick="ibBack()">&larr; Back</button></div>'
       +'<div class="ib-msgs" id="ib-msgs">'+sel.rows.map(cvBubble).join('')+'</div>'
       +(canReply?'<div class="ib-cmp"><textarea id="ib-text" class="form-input" placeholder="Write a reply. Your signature is added automatically."></textarea>'
-        +'<div style="display:flex;gap:8px;align-items:center"><span style="font-size:12px;color:var(--text3)">From MEstate &middot; replies to</span><select id="ib-from" class="form-input" style="width:auto"><option value="micky"'+(key==='micky'?' selected':'')+'>Mike</option><option value="biruk"'+(key==='biruk'?' selected':'')+'>Biruk</option></select><span style="flex:1"></span><button id="ib-send" class="btn btn-primary" onclick="ibSend()">&#9993;&#65039; Send</button></div><div id="ib-err" style="color:#dc2626;font-size:12.5px;font-weight:600"></div></div>'
+        +'<div style="display:flex;gap:8px;align-items:center"><span style="font-size:12px;color:var(--text3)">From MEstate &middot; replies to</span><select id="ib-from" class="form-input" style="width:auto">'+(crmMyKey()?'':'<option value="micky"'+(key==='micky'?' selected':'')+'>Mike</option>')+'<option value="biruk"'+((key==='biruk'||crmMyKey())?' selected':'')+'>Biruk</option></select><span style="flex:1"></span><button id="ib-send" class="btn btn-primary" onclick="ibSend()">&#9993;&#65039; Send</button></div><div id="ib-err" style="color:#dc2626;font-size:12.5px;font-weight:600"></div></div>'
         :'<div class="ib-cmp"><div class="em2-sub">This email is not linked to a lead, so it cannot be answered from here. Reply from the inbox it was copied to.</div></div>');
   }
   host.innerHTML='<div class="lt-wrap"><div class="lt-head"><div><h2>&#9993;&#65039; Inbox</h2><p style="margin:2px 0 0;color:var(--text3);font-size:13px">Every email sent from the CRM and every reply, in one place.</p></div></div>'
@@ -9021,7 +9024,7 @@ function emMount(){
   if(document.getElementById('em-root')) return;
   var root=document.createElement('div'); root.id='em-root';
   root.innerHTML='<button id="em-fab" class="em-fab" onclick="emToggle()" title="Email replies"><span>&#9993;&#65039;</span><span>Email</span><span id="em-badge" class="em-badge"></span></button>'
-    +'<div id="em-panel" class="em-panel"><div class="em-head"><span><b>&#9993;&#65039; Email replies</b><small>replies to emails sent from the CRM</small></span><button class="em-x" onclick="emToggle(false)">&#10005;</button></div><div id="em-list" class="em-list"></div></div>';
+    +'<div id="em-toast" class="em-toast"></div><div id="em-panel" class="em-panel"><div class="em-head"><span><b>&#9993;&#65039; Email replies</b><small>replies to emails sent from the CRM</small></span><button class="em-x" onclick="emToggle(false)">&#10005;</button></div><div id="em-list" class="em-list"></div></div>';
   document.body.appendChild(root);
   emLoad(); setInterval(emLoad,30000); setInterval(emPlace,1500);
 }
@@ -9031,13 +9034,12 @@ function emPlace(){
   var top=window.innerHeight;
   ['#asst-fab','#asst-impbtn','.ho-fab.on'].forEach(function(sel){ var e=document.querySelector(sel); if(!e) return; var r=e.getBoundingClientRect(); if(r.height>0 && r.top<top) top=r.top; });
   var b=Math.max(22, window.innerHeight-top+12);
-  fab.style.bottom=b+'px'; if(pan) pan.style.bottom=(b+62)+'px';
+  fab.style.bottom=b+'px'; if(pan) pan.style.bottom=(b+62)+'px'; var tt=document.getElementById('em-toast'); if(tt) tt.style.bottom=(b+62)+'px';
 }
 async function emLoad(){
   try{
     var rows=await sbFetch('crm_emails_unread?select=*&order=created_at.desc&limit=50')||[];
     var prev=emSeen; emItems=rows; emErr='';
-    if(prev!==null && rows.length>prev){ var n=rows[0]; try{ showToast('New email reply from '+(n.from_addr||'someone'),'info'); }catch(e){} }
     emSeen=rows.length;
   }catch(e){ emErr=String((e&&e.message)||e).slice(0,160); }
   emRender();
@@ -9047,18 +9049,38 @@ function emRender(){
   var fab=document.getElementById('em-fab'), badge=document.getElementById('em-badge'), list=document.getElementById('em-list'); if(!fab) return;
   var n=emItems.length;
   fab.classList.toggle('on', n>0 || !!emErr);
+  emBanner();
   if(badge) badge.textContent = emErr ? '!' : (n>99?'99+':String(n));
   emPlace();
   if(!list) return;
   if(emErr){ list.innerHTML='<div class="em-item" style="border-left-color:#dc2626"><div class="em-t" style="color:#dc2626">Could not load email replies</div><div class="em-s">'+esc(emErr)+'</div></div>'; return; }
   if(!n){ list.innerHTML='<div style="padding:18px 6px;color:var(--text3);font-size:13px;text-align:center">No new replies.</div>'; return; }
-  list.innerHTML='<div style="display:flex;justify-content:flex-end;margin-bottom:6px"><button class="btn btn-secondary btn-sm" onclick="emReadAll()">Mark all read</button></div>'
+  list.innerHTML='<div style="display:flex;justify-content:flex-end;margin-bottom:6px"><button class="btn btn-secondary btn-sm" onclick="emReadAll()">&#10003; Handled all</button></div>'
     + emItems.map(function(r){
         var lab=emLeadLabel(r), can=(r.record_kind==='lead'||r.record_kind==='task');
         return '<div class="em-item"><div class="em-t">'+esc(lab)+'</div><div class="em-s">Reply from '+esc(r.from_addr||'')+' &middot; '+esc(fmtSmsTime(r.created_at))+'</div>'
           +'<div class="em-sub">'+esc(r.subject||'')+'</div><div class="em-pv">'+esc(cvTrim(r.preview||''))+'</div>'
-          +'<div class="em-act">'+(can?'<button onclick="emOpenLead(\''+r.id+'\')">Open lead</button>':'')+'<button class="g" onclick="emRead(\''+r.id+'\')">Mark read</button></div></div>';
+          +'<div class="em-act">'+(can?'<button onclick="emOpenLead(\''+r.id+'\')">Open lead</button><button onclick="emReply(\''+r.id+'\')">Reply</button>':'')+'<button class="g" onclick="emRead(\''+r.id+'\')">&#10003; Handled</button></div></div>';
       }).join('');
+}
+// Sticky banner: stays on screen (also after a page reload) until each reply is marked Handled.
+function emBanner(){
+  var t=document.getElementById('em-toast'); if(!t) return;
+  if(!emItems.length || emOpen || emErr){ t.classList.remove('on'); return; }
+  var r=emItems[0], can=(r.record_kind==='lead'||r.record_kind==='task');
+  t.innerHTML='<div class="t">&#9993;&#65039; New email reply</div><div class="s">'+esc(emLeadLabel(r))+' &middot; '+esc(fmtSmsTime(r.created_at))+'</div>'
+    +'<div class="p">'+esc(cvTrim(r.preview||r.subject||''))+'</div>'
+    +'<div class="a">'+(can?'<button onclick="emOpenLead(\''+r.id+'\')">Open lead</button><button onclick="emReply(\''+r.id+'\')">Reply</button>':'')+'<button class="ok" onclick="emRead(\''+r.id+'\')">&#10003; Handled</button></div>'
+    +'<div class="small">'+(emItems.length>1?('+'+(emItems.length-1)+' more waiting &middot; '):'')+'stays here until you click Handled</div>';
+  t.classList.add('on');
+}
+// Reply straight from the notification: opens the send window on that lead, addressed to whoever replied.
+function emReply(id){
+  var r=emItems.find(function(x){return x.id===id;}); if(!r) return;
+  var rid=isNaN(+r.record_id)?r.record_id:+r.record_id;
+  var base=String(r.subject||'').replace(/^((re|fwd?):\s*)+/i,'');
+  emToggle(false);
+  crmEmailOpenCompose({kind:r.record_kind, id:rid, type:'Email Reply', to:r.from_addr||'', subject:'Re: '+base, body:'', key:(r.sender_key||'micky'), from:'', bodyHasSig:false});
 }
 function emLeadLabel(r){
   var id=String(r.record_id||'');
@@ -9066,8 +9088,8 @@ function emLeadLabel(r){
   if(r.record_kind==='task'){ var t=(typeof jvLeads!=='undefined'?jvLeads:[]).find(function(x){return String(x.id)===id;}); if(t) return (t.name||'Task')+(t.location?' · '+t.location:''); return 'Task #'+id; }
   return 'Email not linked to a lead';
 }
-function emToggle(open){ emOpen=(open===undefined)?!emOpen:open; var p=document.getElementById('em-panel'); if(p) p.classList.toggle('open',emOpen); if(emOpen) emLoad(); }
-async function emRead(id){ try{ await sbFetch('crm_emails?id=eq.'+id,'PATCH',{read_at:new Date().toISOString()}); }catch(e){ showToast('Could not mark read','error'); } emLoad(); }
+function emToggle(open){ emOpen=(open===undefined)?!emOpen:open; var p=document.getElementById('em-panel'); if(p) p.classList.toggle('open',emOpen); if(emOpen) emLoad(); else emBanner(); }
+async function emRead(id){ try{ await sbFetch('crm_emails?id=eq.'+id,'PATCH',{read_at:new Date().toISOString()}); }catch(e){ showToast('Could not mark as handled','error'); } emLoad(); }
 async function emReadAll(){
   var ids=emItems.map(function(r){return r.id;}); if(!ids.length) return;
   try{ await sbFetch('crm_emails?id=in.('+ids.join(',')+')','PATCH',{read_at:new Date().toISOString()}); }catch(e){ showToast('Could not mark read','error'); }
@@ -15010,7 +15032,7 @@ function rememberEmailFrom(v){ if(v) localStorage.setItem('crm_email_from', v); 
 // Per-sender signatures. Picked by the "Send from" teammate (name or email). Edit these lines to change a signature.
 var EMAIL_SIGNATURES = {
   micky: {name:'Micky Atakilt', title:'Managing Partner', phone:'202-509-5722', email:'contact@mestate.info'},
-  biruk: {name:'Biruk', title:'', phone:'', email:'birukmestate@gmail.com'}
+  biruk: {name:'Biruk Nega', title:'Acquisitions Manager', phone:'', email:'birukmestate@gmail.com'}
 };
 function signatureKeyFor(from){
   var m = getTeamMembers().find(function(x){ return (x.email||'').toLowerCase()===String(from||'').toLowerCase(); });
@@ -15141,23 +15163,25 @@ var CRM_EMAIL_SENDERS = { micky:{label:'Mike', addr:'info@mail.mestate.win'}, bi
 var crmEmailCtx = null, crmEmailAttemptId = '', crmEmailBusy = false, crmEmailRows = {};
 function crmEmailSigHTML(key){
   // Same signature the server adds to the real email (crm-email-send). Preview only.
-  var P={micky:{name:'Micky Atakilt',title:'Managing Partner',phone:'202-509-5722',email:'contact@mestate.info'},biruk:{name:'Biruk',title:'',phone:'',email:'birukmestate@gmail.com'}}[key]||{name:'',title:'',phone:'',email:'contact@mestate.info'};
+  var P={micky:{name:'Micky Atakilt',title:'Managing Partner',phone:'202-509-5722',email:'contact@mestate.info'},biruk:{name:'Biruk Nega',title:'Acquisitions Manager',phone:'',email:'birukmestate@gmail.com'}}[key]||{name:'',title:'',phone:'',email:'contact@mestate.info'};
   var ADDR='2300 Wilson Blvd, Arlington VA 22201', MAP='https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(ADDR), SITE='https://www.mestate.info/';
   var LOGO='https://files.leadconnectorhq.com/file/6af34cda923b4bc1095d2a67/mestate-logo.png';
   function row(i,h){ return '<tr><td style="padding:2px 8px 2px 0;font-size:13.5px">'+i+'</td><td style="padding:2px 0;font-size:13.5px">'+h+'</td></tr>'; }
   function lk(h,t,c){ return '<a href="'+h+'" style="color:'+c+';text-decoration:underline">'+esc(t)+'</a>'; }
   return '<div style="font-family:Arial,Helvetica,sans-serif;color:#222;font-size:13.5px;line-height:1.4">'
-    +'<div style="margin:0 0 6px">--</div><a href="'+SITE+'"><img src="'+LOGO+'" alt="MEstate" width="72" style="display:block;width:72px;height:auto;border:0;margin:0 0 4px"></a>'
+    +'<div style="margin:0 0 6px">--</div><div style="padding-left:24px"><a href="'+SITE+'"><img src="'+LOGO+'" alt="MEstate" width="72" style="display:block;width:72px;height:auto;border:0;margin:0 0 4px"></a>'
     +'<div style="font-size:15px;font-weight:bold;font-style:italic;margin:2px 0"><i>'+esc(P.name)+'</i></div>'
-    +(P.title?'<div style="font-size:13.5px;font-style:italic;margin:0 0 4px">'+esc(P.title)+'</div>':'')
+    +(P.title?'<div style="font-size:13.5px;font-style:italic;margin:0 0 4px">'+esc(P.title)+'</div>':'')+'</div>'
     +'<div style="border-top:2px solid #d4d4d4;width:260px;max-width:100%;margin:8px 0 6px"></div>'
     +'<table role="presentation" cellpadding="0" cellspacing="0" style="border-collapse:collapse"><tbody>'
     +(P.phone?row('&#128222;',lk('tel:+1'+P.phone.replace(/\D/g,''),P.phone,'#222')):'')
     +row('&#128205;',lk(MAP,ADDR,'#222'))+row('&#9993;&#65039;',lk('mailto:'+P.email,P.email,'#1a56c4'))+row('&#127760;',lk(SITE,SITE,'#1a56c4'))
     +'</tbody></table></div>';
 }
+// Biruk's login always sends as Biruk (and only sees Biruk's emails); the owner can pick.
+function crmMyKey(){ var e=((authProfile&&authProfile.email)||'').toLowerCase(); return (!isOwner() && e==='birukmestate@gmail.com')?'biruk':null; }
 function crmEmailOpenCompose(o){
-  var key = signatureKeyFor(o.from);
+  var key = o.key || signatureKeyFor(o.from); if(crmMyKey()) key = crmMyKey();
   crmEmailCtx = {kind:o.kind, id:o.id, type:o.type||'Emailed'};
   crmEmailAttemptId = ''; crmEmailBusy = false;
   // The signature is added to the real email automatically, so the message box holds only the text (any old text signature is stripped).
@@ -15167,7 +15191,7 @@ function crmEmailOpenCompose(o){
   var old = document.getElementById('crm-email-ov'); if(old) old.remove();
   var ov = document.createElement('div'); ov.id = 'crm-email-ov';
   ov.style.cssText = 'position:fixed;left:0;top:0;right:0;bottom:0;z-index:100000;background:rgba(15,23,42,.55);display:flex;align-items:center;justify-content:center;padding:12px';
-  var opts = Object.keys(CRM_EMAIL_SENDERS).map(function(k){ return '<option value="'+k+'"'+(k===key?' selected':'')+'>'+esc(CRM_EMAIL_SENDERS[k].label)+'</option>'; }).join('');
+  var opts = Object.keys(CRM_EMAIL_SENDERS).filter(function(k){ return !crmMyKey() || k===crmMyKey(); }).map(function(k){ return '<option value="'+k+'"'+(k===key?' selected':'')+'>'+esc(CRM_EMAIL_SENDERS[k].label)+'</option>'; }).join('');
   ov.innerHTML = '<div style="background:var(--surface,#fff);color:var(--text,#0f172a);border-radius:12px;max-width:640px;width:100%;max-height:92vh;overflow:auto;padding:16px;box-shadow:0 20px 60px rgba(0,0,0,.35)">'
     + '<div style="display:flex;align-items:center;margin-bottom:10px"><div style="font-size:16px;font-weight:800;flex:1">&#9993;&#65039; Send email</div><button class="btn btn-secondary btn-sm" onclick="crmEmailClose()">&times;</button></div>'
     + '<label class="detail-label">From</label><div class="form-input" style="width:100%;margin-bottom:8px;font-weight:700;background:var(--surface2,#f1f5f9)">MEstate</div>'

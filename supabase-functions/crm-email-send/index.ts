@@ -41,7 +41,7 @@ const ADDRESS = '2300 Wilson Blvd, Arlington VA 22201';
 const MAP = 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(ADDRESS);
 const PEOPLE: Record<string, { name: string; title: string; phone: string; email: string }> = {
   micky: { name: 'Micky Atakilt', title: 'Managing Partner', phone: '202-509-5722', email: 'contact@mestate.info' },
-  biruk: { name: 'Biruk', title: '', phone: '', email: 'birukmestate@gmail.com' },
+  biruk: { name: 'Biruk Nega', title: 'Acquisitions Manager', phone: '', email: 'birukmestate@gmail.com' },
 };
 function sigRow(icon: string, inner: string) { return '<tr><td style="padding:2px 8px 2px 0;font-size:13.5px">' + icon + '</td><td style="padding:2px 0;font-size:13.5px">' + inner + '</td></tr>'; }
 function sigHtml(k: string): string {
@@ -49,9 +49,9 @@ function sigHtml(k: string): string {
   const link = (href: string, t: string, color: string) => '<a href="' + href + '" style="color:' + color + ';text-decoration:underline">' + esc(t) + '</a>';
   return '<div style="font-family:Arial,Helvetica,sans-serif;color:#222222;font-size:13.5px;line-height:1.4;margin-top:14px">'
     + '<div style="margin:0 0 6px">--</div>'
-    + '<a href="' + SITE + '"><img src="' + LOGO + '" alt="MEstate" width="72" style="display:block;width:72px;height:auto;border:0;margin:0 0 4px"></a>'
+    + '<div style="padding-left:24px"><a href="' + SITE + '"><img src="' + LOGO + '" alt="MEstate" width="72" style="display:block;width:72px;height:auto;border:0;margin:0 0 4px"></a>'
     + '<div style="font-size:15px;font-weight:bold;font-style:italic;margin:2px 0"><i>' + esc(p.name) + '</i></div>'
-    + (p.title ? '<div style="font-size:13.5px;font-style:italic;margin:0 0 4px">' + esc(p.title) + '</div>' : '')
+    + (p.title ? '<div style="font-size:13.5px;font-style:italic;margin:0 0 4px">' + esc(p.title) + '</div>' : '') + '</div>'
     + '<div style="border-top:2px solid #d4d4d4;width:260px;max-width:100%;margin:8px 0 6px"></div>'
     + '<table role="presentation" cellpadding="0" cellspacing="0" style="border-collapse:collapse"><tbody>'
     + (p.phone ? sigRow('&#128222;', link('tel:+1' + p.phone.replace(/\D/g, ''), p.phone, '#222222')) : '')
@@ -75,8 +75,8 @@ Deno.serve(async (req) => {
     const b: any = await req.json().catch(() => ({}));
     const kind = b.record_kind === 'task' ? 'task' : b.record_kind === 'lead' ? 'lead' : '';
     const recordId = oneLine(b.record_id).slice(0, 64);
-    const sk = oneLine(b.sender_key);
-    const sender = SENDERS[sk];
+    let sk = oneLine(b.sender_key);
+    let sender = SENDERS[sk];
     const to = oneLine(b.to);
     const subject = oneLine(b.subject).slice(0, 300) || 'Message from MEstate'; // subject is optional
     const body = String(b.body ?? '').replace(/\r/g, '').slice(0, 20000);
@@ -91,6 +91,8 @@ Deno.serve(async (req) => {
     let sentBy = '';
     const jwt = (req.headers.get('authorization') || '').replace(/^Bearer\s+/i, '');
     if (jwt) { const { data: u } = await admin.auth.getUser(jwt); sentBy = u?.user?.email || ''; }
+    // Biruk's login always sends as Biruk, so his emails and replies stay in his own view (Mike, the owner, sees everything).
+    if (sentBy.toLowerCase() === 'birukmestate@gmail.com') { sk = 'biruk'; sender = SENDERS[sk]; }
 
     // Claim the client_id first: a double click can never send twice.
     const token = newToken();
