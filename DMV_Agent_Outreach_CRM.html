@@ -15144,13 +15144,13 @@ function crmEmailSigHTML(key){
   var P={micky:{name:'Micky Atakilt',title:'Managing Partner',phone:'202-509-5722',email:'contact@mestate.info'},biruk:{name:'Biruk',title:'',phone:'',email:'birukmestate@gmail.com'}}[key]||{name:'',title:'',phone:'',email:'contact@mestate.info'};
   var ADDR='2300 Wilson Blvd, Arlington VA 22201', MAP='https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(ADDR), SITE='https://www.mestate.info/';
   var LOGO='https://files.leadconnectorhq.com/file/6af34cda923b4bc1095d2a67/mestate-logo.png';
-  function row(i,h){ return '<tr><td style="padding:3px 10px 3px 0;font-size:15px">'+i+'</td><td style="padding:3px 0;font-size:15px">'+h+'</td></tr>'; }
+  function row(i,h){ return '<tr><td style="padding:2px 8px 2px 0;font-size:13.5px">'+i+'</td><td style="padding:2px 0;font-size:13.5px">'+h+'</td></tr>'; }
   function lk(h,t,c){ return '<a href="'+h+'" style="color:'+c+';text-decoration:underline">'+esc(t)+'</a>'; }
-  return '<div style="font-family:Arial,Helvetica,sans-serif;color:#222;font-size:15px;line-height:1.4">'
-    +'<div style="margin:0 0 6px">--</div><a href="'+SITE+'"><img src="'+LOGO+'" alt="MEstate" width="110" style="display:block;width:110px;height:auto;border:0;margin:0 0 6px"></a>'
-    +'<div style="font-size:17px;font-weight:bold;font-style:italic;margin:2px 0">'+esc(P.name)+'</div>'
-    +(P.title?'<div style="font-size:16px;font-style:italic;margin:0 0 8px">'+esc(P.title)+'</div>':'')
-    +'<div style="border-top:5px solid #d4d4d4;width:380px;max-width:100%;margin:10px 0 8px"></div>'
+  return '<div style="font-family:Arial,Helvetica,sans-serif;color:#222;font-size:13.5px;line-height:1.4">'
+    +'<div style="margin:0 0 6px">--</div><a href="'+SITE+'"><img src="'+LOGO+'" alt="MEstate" width="72" style="display:block;width:72px;height:auto;border:0;margin:0 0 4px"></a>'
+    +'<div style="font-size:15px;font-weight:bold;font-style:italic;margin:2px 0"><i>'+esc(P.name)+'</i></div>'
+    +(P.title?'<div style="font-size:13.5px;font-style:italic;margin:0 0 4px">'+esc(P.title)+'</div>':'')
+    +'<div style="border-top:2px solid #d4d4d4;width:260px;max-width:100%;margin:8px 0 6px"></div>'
     +'<table role="presentation" cellpadding="0" cellspacing="0" style="border-collapse:collapse"><tbody>'
     +(P.phone?row('&#128222;',lk('tel:+1'+P.phone.replace(/\D/g,''),P.phone,'#222')):'')
     +row('&#128205;',lk(MAP,ADDR,'#222'))+row('&#9993;&#65039;',lk('mailto:'+P.email,P.email,'#1a56c4'))+row('&#127760;',lk(SITE,SITE,'#1a56c4'))

@@ -43,16 +43,16 @@ const PEOPLE: Record<string, { name: string; title: string; phone: string; email
   micky: { name: 'Micky Atakilt', title: 'Managing Partner', phone: '202-509-5722', email: 'contact@mestate.info' },
   biruk: { name: 'Biruk', title: '', phone: '', email: 'birukmestate@gmail.com' },
 };
-function sigRow(icon: string, inner: string) { return '<tr><td style="padding:3px 10px 3px 0;font-size:15px">' + icon + '</td><td style="padding:3px 0;font-size:15px">' + inner + '</td></tr>'; }
+function sigRow(icon: string, inner: string) { return '<tr><td style="padding:2px 8px 2px 0;font-size:13.5px">' + icon + '</td><td style="padding:2px 0;font-size:13.5px">' + inner + '</td></tr>'; }
 function sigHtml(k: string): string {
   const p = PEOPLE[k]; if (!p) return '';
   const link = (href: string, t: string, color: string) => '<a href="' + href + '" style="color:' + color + ';text-decoration:underline">' + esc(t) + '</a>';
-  return '<div style="font-family:Arial,Helvetica,sans-serif;color:#222222;font-size:15px;line-height:1.4;margin-top:18px">'
+  return '<div style="font-family:Arial,Helvetica,sans-serif;color:#222222;font-size:13.5px;line-height:1.4;margin-top:14px">'
     + '<div style="margin:0 0 6px">--</div>'
-    + '<a href="' + SITE + '"><img src="' + LOGO + '" alt="MEstate" width="110" style="display:block;width:110px;height:auto;border:0;margin:0 0 6px"></a>'
-    + '<div style="font-size:17px;font-weight:bold;font-style:italic;margin:2px 0">' + esc(p.name) + '</div>'
-    + (p.title ? '<div style="font-size:16px;font-style:italic;margin:0 0 8px">' + esc(p.title) + '</div>' : '')
-    + '<div style="border-top:5px solid #d4d4d4;width:380px;max-width:100%;margin:10px 0 8px"></div>'
+    + '<a href="' + SITE + '"><img src="' + LOGO + '" alt="MEstate" width="72" style="display:block;width:72px;height:auto;border:0;margin:0 0 4px"></a>'
+    + '<div style="font-size:15px;font-weight:bold;font-style:italic;margin:2px 0"><i>' + esc(p.name) + '</i></div>'
+    + (p.title ? '<div style="font-size:13.5px;font-style:italic;margin:0 0 4px">' + esc(p.title) + '</div>' : '')
+    + '<div style="border-top:2px solid #d4d4d4;width:260px;max-width:100%;margin:8px 0 6px"></div>'
     + '<table role="presentation" cellpadding="0" cellspacing="0" style="border-collapse:collapse"><tbody>'
     + (p.phone ? sigRow('&#128222;', link('tel:+1' + p.phone.replace(/\D/g, ''), p.phone, '#222222')) : '')
     + sigRow('&#128205;', link(MAP, ADDRESS, '#222222'))
