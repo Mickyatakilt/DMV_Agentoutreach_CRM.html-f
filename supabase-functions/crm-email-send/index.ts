@@ -23,7 +23,17 @@ const json = (b: unknown, s = 200) => new Response(JSON.stringify(b), { status: 
 const esc = (v: string) => v.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const oneLine = (v: unknown) => String(v ?? '').replace(/[\r\n]+/g, ' ').trim();
 const EMAIL_RE = /^[^\s@<>",;]+@[^\s@<>",;]+\.[^\s@<>",;]{2,}$/;
-const toHtml = (t: string) => '<div style="font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif;font-size:14.5px;line-height:1.5;color:#0f172a">' + esc(t).replace(/\n/g, '<br>') + '</div>';
+// Paragraphs (blank line = new paragraph, tight 14px gap); a single line break stays inside the paragraph.
+// "Label: value" lines get a BOLD label (text before the colon). URLs (https://) are never treated as labels.
+const toHtml = (t: string) => {
+  const paras = t.replace(/\r/g, '').trim().split(/\n{2,}/).map((p) =>
+    '<p style="margin:0 0 14px">' + p.split('\n').map((line) => {
+      const e = esc(line);
+      const m = e.match(/^([A-Za-z][A-Za-z0-9 \/&'()\u2019-]{0,38}):(\s.*|)$/);
+      return m ? '<b>' + m[1] + ':</b>' + m[2] : e;
+    }).join('<br>') + '</p>');
+  return '<div style="font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif;font-size:14.5px;line-height:1.5;color:#0f172a">' + paras.join('') + '</div>';
+};
 // ---- Signature (added to every email automatically; the browser sends the message WITHOUT a signature) ----
 const LOGO = 'https://files.leadconnectorhq.com/file/6af34cda923b4bc1095d2a67/mestate-logo.png';
 const SITE = 'https://www.mestate.info/';
