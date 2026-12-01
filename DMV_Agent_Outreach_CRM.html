@@ -469,6 +469,44 @@
   .ho-item{border:1px solid var(--border);border-left:4px solid #f59e0b;border-radius:11px;padding:10px;margin-bottom:8px;background:var(--surface);}
   .ho-toast{position:fixed;right:22px;bottom:150px;z-index:390;max-width:320px;background:#0f172a;color:#fff;padding:12px 16px;border-radius:12px;font-size:13.5px;box-shadow:0 12px 36px rgba(0,0,0,.4);cursor:pointer;display:none;}
   .ho-toast.on{display:block;}
+  /* ============ Email panel + Inbox (clean light) ============ */
+  .em2{display:flex;flex-direction:column;gap:10px;}
+  .em2-row{display:grid;grid-template-columns:1fr 1fr;gap:10px;} @media(max-width:640px){.em2-row{grid-template-columns:1fr;}}
+  .em2-f label{display:block;font-size:11.5px;font-weight:700;color:var(--text3);margin-bottom:4px;}
+  .em2-f .form-input{width:100%;font-size:13px;}
+  .em2-card{border:1px solid var(--border);border-radius:12px;background:var(--surface);}
+  .em2-card>summary{list-style:none;display:flex;align-items:center;gap:12px;padding:11px 14px;cursor:pointer;}
+  .em2-card>summary::-webkit-details-marker{display:none;}
+  .em2-ic{width:34px;height:34px;border-radius:10px;background:#eff6ff;color:#1d4ed8;display:flex;align-items:center;justify-content:center;font-size:17px;flex:none;}
+  .em2-tt{font-weight:800;font-size:14px;} .em2-sub{font-size:12px;color:var(--text3);margin-top:1px;}
+  .em2-chev{margin-left:auto;color:var(--text4);font-size:12px;transition:transform .15s;} .em2-card[open] .em2-chev{transform:rotate(90deg);}
+  .em2-body{padding:2px 14px 14px;display:flex;flex-direction:column;gap:8px;border-top:1px solid var(--border);margin-top:0;}
+  .em2-body label.ck{font-size:13px;display:flex;gap:8px;align-items:flex-start;}
+  .em2-body textarea{font-size:13px;resize:vertical;width:100%;}
+  .em2-go{align-self:flex-start;} .em2-quick{display:flex;gap:8px;flex-wrap:wrap;align-items:center;}
+  .cv-wrap{border:1px solid var(--border);border-radius:12px;padding:10px;background:var(--surface);max-height:360px;overflow:auto;display:flex;flex-direction:column;gap:8px;}
+  .cv-b{max-width:88%;border-radius:12px;padding:8px 11px;font-size:13px;line-height:1.45;white-space:pre-wrap;word-break:break-word;}
+  .cv-out{align-self:flex-end;background:#eff6ff;border:1px solid #dbeafe;} .cv-in{align-self:flex-start;background:#f0fdf4;border:1px solid #bbf7d0;} .cv-fail{background:#fef2f2;border-color:#fecaca;}
+  .cv-tag{display:inline-block;font-size:10px;font-weight:800;border-radius:6px;padding:1px 7px;margin-right:6px;letter-spacing:.04em;color:#fff;} .cv-tag-out{background:#2563eb;} .cv-tag-in{background:#16a34a;} .cv-tag-fail{background:#dc2626;}
+  .cv-out{border-right:4px solid #2563eb !important;} .cv-in{border-left:4px solid #16a34a !important;} .cv-fail{border-right-color:#dc2626 !important;}
+  .cv-d>summary{cursor:pointer;list-style:none;} .cv-d>summary::-webkit-details-marker{display:none;} .cv-more{color:#2563eb;font-weight:700;font-size:11.5px;white-space:nowrap;} .cv-d[open] .cv-more{display:none;}
+  .cv-m{font-size:11px;color:var(--text3);margin-bottom:3px;font-weight:600;} .cv-new{background:#16a34a;color:#fff;border-radius:6px;padding:0 6px;font-size:10px;font-weight:800;margin-left:6px;}
+  .ib-wrap{display:grid;grid-template-columns:minmax(260px,340px) 1fr;gap:0;border:1px solid var(--border);border-radius:14px;background:var(--surface);overflow:hidden;min-height:520px;height:calc(100vh - 190px);}
+  @media(max-width:820px){.ib-wrap{grid-template-columns:1fr;height:auto;} .ib-th{display:none;} .ib-wrap.ib-open .ib-ls{display:none;} .ib-wrap.ib-open .ib-th{display:flex;}}
+  .ib-ls{border-right:1px solid var(--border);display:flex;flex-direction:column;min-height:0;}
+  .ib-tools{padding:10px;border-bottom:1px solid var(--border);display:flex;flex-direction:column;gap:8px;}
+  .ib-chips{display:flex;gap:6px;flex-wrap:wrap;} .ib-chip{border:1px solid var(--border);background:var(--surface);border-radius:999px;padding:4px 11px;font-size:12px;font-weight:700;cursor:pointer;color:var(--text2);} .ib-chip.on{background:#2563eb;border-color:#2563eb;color:#fff;}
+  .ib-list{overflow:auto;flex:1;}
+  .ib-it{display:flex;gap:10px;padding:10px 12px;border-bottom:1px solid var(--border);cursor:pointer;} .ib-it:hover{background:var(--surface2);} .ib-it.sel{background:#eff6ff;}
+  .ib-av{width:34px;height:34px;border-radius:50%;background:var(--surface3,#e2e8f0);color:var(--text2);display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:800;flex:none;} .ib-it.unr .ib-av{background:#dcfce7;color:#15803d;}
+  .ib-n{font-size:13px;font-weight:700;display:flex;justify-content:space-between;gap:8px;} .ib-it.unr .ib-n{font-weight:800;} .ib-t{font-size:11px;color:var(--text3);font-weight:500;white-space:nowrap;}
+  .ib-p{font-size:12px;color:var(--text3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:230px;} .ib-dot{background:#2563eb;color:#fff;border-radius:10px;min-width:18px;text-align:center;font-size:11px;font-weight:800;padding:0 5px;margin-left:6px;}
+  .ib-th{display:flex;flex-direction:column;min-height:0;}
+  .ib-hd{padding:12px 16px;border-bottom:1px solid var(--border);display:flex;align-items:center;gap:10px;flex-wrap:wrap;} .ib-hd b{font-size:15px;}
+  .ib-msgs{flex:1;overflow:auto;padding:14px 16px;display:flex;flex-direction:column;gap:10px;background:var(--surface2);}
+  .ib-cmp{border-top:1px solid var(--border);padding:10px 14px;display:flex;flex-direction:column;gap:8px;background:var(--surface);}
+  .ib-cmp textarea{width:100%;min-height:70px;resize:vertical;font-size:13px;}
+  .ib-empty{margin:auto;color:var(--text3);font-size:14px;text-align:center;padding:30px;}
   /* ============ Email replies button (floating, sits above Assistance / Important / handoffs) ============ */
   .em-fab{position:fixed;right:22px;bottom:84px;z-index:361;display:none;align-items:center;gap:8px;border:none;cursor:pointer;background:linear-gradient(135deg,#2563eb,#1d4ed8);color:#fff;font-weight:800;font-size:14px;padding:12px 18px;border-radius:999px;box-shadow:0 8px 24px rgba(37,99,235,.45);}
   .em-fab.on{display:flex;animation:empulse 2s infinite;}
@@ -2513,6 +2551,7 @@ function switchUser(){renderLogin();}
 const SB_ITEMS = [
   {k:'dashboard', ic:'&#128202;', lb:'Dashboard',     sl:'Dashboard', soon:false},
   {k:'outreach',  ic:'&#128227;', lb:'CRM Outreach',  sl:'Outreach',  soon:false},
+  {k:'inbox',     ic:'&#9993;&#65039;', lb:'Inbox',   sl:'Inbox',     soon:false},
   {k:'lists',     ic:'&#128199;', lb:'List Tracking', sl:'Lists',     soon:false},
   {k:'probate',   ic:'&#9878;&#65039;', lb:'Probate', sl:'Probate',   soon:false},
   {k:'fb',        ic:'&#128241;', lb:'Facebook Scrape', sl:'FB Scrape', soon:false},
@@ -7742,7 +7781,7 @@ function sbItems(){
     return SB_ITEMS;
   }
   var allowed = Array.isArray(authProfile.sections) ? authProfile.sections : SB_STAFF_DEFAULT;
-  return (authProfile.role==='recipient'?[]:[{k:'mywork',ic:'&#128202;',lb:'Dashboard',sl:'Dashboard',soon:false}]).concat(SB_ITEMS.filter(function(it){ return allowed.indexOf(it.k)>=0; }));
+  return (authProfile.role==='recipient'?[]:[{k:'mywork',ic:'&#128202;',lb:'Dashboard',sl:'Dashboard',soon:false}]).concat(SB_ITEMS.filter(function(it){ return allowed.indexOf(it.k)>=0 || (it.k==='inbox' && authProfile.role!=='recipient'); }));
 }
 function sbSectionAllowed(k){ return sbItems().some(function(it){return it.k===k;}); }
 
@@ -8871,6 +8910,110 @@ async function hoDelete(id,leadId){
   } else { showToast('Handoff cleared (lead was not found in the CRM list)','warning'); }
   await hoHandled(id);
 }
+// =================== Inbox tab: every email conversation in one place ===================
+var ibRows=null, ibSel='', ibFilter='all', ibQ='', ibBusy=false, ibErr='';
+async function ibLoad(){
+  try{ ibRows=await sbFetch('crm_emails_inbox?select=*&order=created_at.desc&limit=600')||[]; ibErr=''; }
+  catch(e){ ibErr=String((e&&e.message)||e).slice(0,200); if(ibRows===null) ibRows=[]; }
+}
+function ibLabel(g){
+  var id=String(g.id||'');
+  if(g.kind==='lead'){ var l=(typeof leads!=='undefined'?leads:[]).find(function(x){return String(x.id)===id;}); if(l) return {n:(l.name||l.ownerName||'Lead #'+id), a:l.address||''}; return {n:'Lead #'+id,a:''}; }
+  if(g.kind==='task'){ var t=(typeof jvLeads!=='undefined'?jvLeads:[]).find(function(x){return String(x.id)===id;}); if(t) return {n:(t.name||'Task #'+id), a:t.location||''}; return {n:'Task #'+id,a:''}; }
+  return {n:g.id||'Unknown sender', a:'Not linked to a lead'};
+}
+function ibGroups(){
+  var m={}, order=[];
+  (ibRows||[]).forEach(function(r){
+    var kind=r.record_kind, id=(kind==='unmatched')?r.from_addr:r.record_id, k=kind+':'+id;
+    if(!m[k]){ m[k]={key:k,kind:kind,id:id,rows:[],unread:0}; order.push(k); }
+    m[k].rows.push(r); if(r.direction==='in' && !r.read_at) m[k].unread++;
+  });
+  return order.map(function(k){ var g=m[k]; g.rows.sort(function(a,b){return new Date(a.created_at)-new Date(b.created_at);}); g.last=g.rows[g.rows.length-1]; return g; })
+    .sort(function(a,b){ return new Date(b.last.created_at)-new Date(a.last.created_at); });
+}
+function ibFiltered(){
+  var q=ibQ.trim().toLowerCase();
+  return ibGroups().filter(function(g){
+    if(ibFilter==='unread' && !g.unread) return false;
+    if(ibFilter==='mike' && g.last.sender_key!=='micky') return false;
+    if(ibFilter==='biruk' && g.last.sender_key!=='biruk') return false;
+    if(q){ var lb=ibLabel(g); var hay=(lb.n+' '+lb.a+' '+g.rows.map(function(r){return (r.from_addr||'')+' '+(r.to_addr||'')+' '+(r.subject||'');}).join(' ')).toLowerCase(); if(hay.indexOf(q)<0) return false; }
+    return true;
+  });
+}
+function ibAgo(iso){ try{ return fmtSmsTime(iso); }catch(e){ return ''; } }
+function renderInbox(){
+  var host=document.getElementById('section-main'); if(!host) return;
+  if(ibRows===null){
+    host.innerHTML='<div class="lt-wrap"><div class="lt-head"><div><h2>&#9993;&#65039; Inbox</h2></div></div><div style="padding:40px;text-align:center;color:var(--text4);font-size:13px">Loading&hellip;</div></div>';
+    ibLoad().then(function(){ if(activeSection==='inbox') renderInbox(); });
+    return;
+  }
+  var groups=ibFiltered(), all=ibGroups(), totalUnread=all.reduce(function(n,g){return n+g.unread;},0);
+  var sel=all.find(function(g){return g.key===ibSel;});
+  var chips=[['all','All'],['unread','Unread'+(totalUnread?' ('+totalUnread+')':'')],['mike','Mike'],['biruk','Biruk']].map(function(c){ return '<span class="ib-chip'+(ibFilter===c[0]?' on':'')+'" onclick="ibSetFilter(\''+c[0]+'\')">'+c[1]+'</span>'; }).join('');
+  var list=groups.length?groups.map(function(g){
+      var lb=ibLabel(g), ini=(lb.n||'?').replace(/[^A-Za-z0-9 ]/g,'').trim().split(/\s+/).slice(0,2).map(function(w){return w.charAt(0).toUpperCase();}).join('')||'?';
+      var pv=(g.last.direction==='in'?'':'You: ')+(g.last.direction==='in'?cvTrim(g.last.body):String(g.last.body||'')).replace(/\s+/g,' ').slice(0,90)||String(g.last.subject||'');
+      return '<div class="ib-it'+(g.unread?' unr':'')+(g.key===ibSel?' sel':'')+'" onclick="ibOpen(\''+esc(g.key).replace(/'/g,"\\'")+'\')"><div class="ib-av">'+esc(ini)+'</div><div style="min-width:0;flex:1"><div class="ib-n"><span>'+esc(lb.n)+(g.unread?'<span class="ib-dot">'+g.unread+'</span>':'')+'</span><span class="ib-t">'+esc(ibAgo(g.last.created_at))+'</span></div><div class="ib-p">'+esc(pv)+'</div><div class="ib-p" style="font-size:11px;color:var(--text4)">'+esc(lb.a)+'</div></div></div>';
+    }).join(''):'<div class="ib-empty">No conversations yet.<br>Emails sent from the CRM and their replies show up here.</div>';
+  var thread='<div class="ib-empty">Pick a conversation on the left.</div>';
+  if(sel){
+    var lb2=ibLabel(sel), canReply=(sel.kind==='lead'||sel.kind==='task');
+    var key=sel.last.sender_key||'micky';
+    thread='<div class="ib-hd"><b>'+esc(lb2.n)+'</b><span style="font-size:12px;color:var(--text3)">'+esc(lb2.a)+'</span><span style="flex:1"></span>'
+      +(canReply?'<button class="btn btn-secondary btn-sm" onclick="ibOpenLead()">Open lead</button>':'')+'<button class="btn btn-secondary btn-sm ib-back" onclick="ibBack()">&larr; Back</button></div>'
+      +'<div class="ib-msgs" id="ib-msgs">'+sel.rows.map(cvBubble).join('')+'</div>'
+      +(canReply?'<div class="ib-cmp"><textarea id="ib-text" class="form-input" placeholder="Write a reply. Your signature is added automatically."></textarea>'
+        +'<div style="display:flex;gap:8px;align-items:center"><span style="font-size:12px;color:var(--text3)">From MEstate &middot; replies to</span><select id="ib-from" class="form-input" style="width:auto"><option value="micky"'+(key==='micky'?' selected':'')+'>Mike</option><option value="biruk"'+(key==='biruk'?' selected':'')+'>Biruk</option></select><span style="flex:1"></span><button id="ib-send" class="btn btn-primary" onclick="ibSend()">&#9993;&#65039; Send</button></div><div id="ib-err" style="color:#dc2626;font-size:12.5px;font-weight:600"></div></div>'
+        :'<div class="ib-cmp"><div class="em2-sub">This email is not linked to a lead, so it cannot be answered from here. Reply from the inbox it was copied to.</div></div>');
+  }
+  host.innerHTML='<div class="lt-wrap"><div class="lt-head"><div><h2>&#9993;&#65039; Inbox</h2><p style="margin:2px 0 0;color:var(--text3);font-size:13px">Every email sent from the CRM and every reply, in one place.</p></div></div>'
+    +(ibErr?'<div style="color:#dc2626;font-weight:700;font-size:13px;margin:6px 0">Could not refresh: '+esc(ibErr)+'</div>':'')
+    +'<div class="ib-wrap'+(sel?' ib-open':'')+'"><div class="ib-ls"><div class="ib-tools"><input class="form-input" id="ib-q" placeholder="Search name, address, email" value="'+esc(ibQ)+'" oninput="ibSetQ(this.value)"><div class="ib-chips">'+chips+'</div></div><div class="ib-list">'+list+'</div></div><div class="ib-th">'+thread+'</div></div></div>';
+  var m=document.getElementById('ib-msgs'); if(m) m.scrollTop=m.scrollHeight;
+}
+function ibSetFilter(f){ ibFilter=f; renderInbox(); }
+function ibSetQ(v){ ibQ=v; var pos=v.length; renderInbox(); var q=document.getElementById('ib-q'); if(q){ q.focus(); q.setSelectionRange(pos,pos); } }
+function ibBack(){ ibSel=''; renderInbox(); }
+async function ibOpen(key){
+  ibSel=key; renderInbox();
+  var g=ibGroups().find(function(x){return x.key===key;}); if(!g) return;
+  var ids=g.rows.filter(function(r){return r.direction==='in' && !r.read_at;}).map(function(r){return r.id;});
+  if(!ids.length) return;
+  try{ await sbFetch('crm_emails?id=in.('+ids.join(',')+')','PATCH',{read_at:new Date().toISOString()}); var now=new Date().toISOString(); ibRows.forEach(function(r){ if(ids.indexOf(r.id)>-1) r.read_at=now; }); }
+  catch(e){ showToast('Could not mark read','error'); }
+  if(activeSection==='inbox') renderInbox(); if(typeof emLoad==='function') emLoad();
+}
+function ibOpenLead(){
+  var g=ibGroups().find(function(x){return x.key===ibSel;}); if(!g) return;
+  var rid=isNaN(+g.id)?g.id:+g.id;
+  var found=(g.kind==='task'?(typeof jvLeads!=='undefined'?jvLeads:[]):(typeof leads!=='undefined'?leads:[])).some(function(x){return String(x.id)===String(rid);});
+  if(!found){ showToast('That lead can no longer be found. It may have been deleted.','error'); return; }
+  try{ if(g.kind==='task') openJVDetail(rid); else openDetail(rid); }catch(e){ showToast('Could not open that lead','error'); }
+}
+async function ibSend(){
+  if(ibBusy) return;
+  var g=ibGroups().find(function(x){return x.key===ibSel;}); if(!g) return;
+  var txt=((document.getElementById('ib-text')||{}).value||'').trim(), err=document.getElementById('ib-err'), btn=document.getElementById('ib-send');
+  var key=(document.getElementById('ib-from')||{}).value||'micky';
+  if(err) err.textContent='';
+  if(!txt){ if(err) err.textContent='Write a message first.'; return; }
+  var lastIn=null, lastOut=null; g.rows.forEach(function(r){ if(r.direction==='in') lastIn=r; else lastOut=r; });
+  var to=(lastIn&&lastIn.from_addr)||(lastOut&&lastOut.to_addr)||''; var base=String((lastIn||lastOut||{}).subject||'').replace(/^((re|fwd?):\s*)+/i,'');
+  var subject='Re: '+base;
+  ibBusy=true; if(btn){ btn.disabled=true; btn.textContent='Sending\u2026'; }
+  try{
+    var r=await fetch(CRM_EMAIL_SEND_URL,{method:'POST',headers:{'Content-Type':'application/json','apikey':SUPABASE_KEY,'Authorization':'Bearer '+sbAuthToken()},
+      body:JSON.stringify({record_kind:g.kind,record_id:String(g.id),sender_key:key,to:to,subject:subject,body:txt,client_id:(window.crypto&&crypto.randomUUID)?crypto.randomUUID():('i'+Date.now()+Math.random().toString(16).slice(2))})});
+    var j=await r.json().catch(function(){return {};});
+    if(r.ok && j.ok){ await ibLoad(); ibBusy=false; renderInbox(); showToast('Reply sent to '+to,'success'); return; }
+    if(err) err.textContent=(j.detail||j.reason||('Email not sent (error '+r.status+')'))+' \u2014 nothing was sent.';
+  }catch(e){ if(err) err.textContent='No answer from the server. Check your connection and try again.'; }
+  ibBusy=false; if(btn){ btn.disabled=false; btn.textContent='\u2709\uFE0F Send'; }
+}
+async function ibRefresh(){ var ta=document.getElementById('ib-text'); if(ibBusy || (ta && (document.activeElement===ta || ta.value))) return; await ibLoad(); if(activeSection==='inbox') renderInbox(); }
 // =================== Email replies button (floating, every tab): unread replies caught by the CRM ===================
 var emItems=[], emOpen=false, emErr='', emSeen=null;
 function emMount(){
@@ -8898,6 +9041,7 @@ async function emLoad(){
     emSeen=rows.length;
   }catch(e){ emErr=String((e&&e.message)||e).slice(0,160); }
   emRender();
+  if(activeSection==='inbox' && typeof ibRefresh==='function') ibRefresh();
 }
 function emRender(){
   var fab=document.getElementById('em-fab'), badge=document.getElementById('em-badge'), list=document.getElementById('em-list'); if(!fab) return;
@@ -8912,7 +9056,7 @@ function emRender(){
     + emItems.map(function(r){
         var lab=emLeadLabel(r), can=(r.record_kind==='lead'||r.record_kind==='task');
         return '<div class="em-item"><div class="em-t">'+esc(lab)+'</div><div class="em-s">Reply from '+esc(r.from_addr||'')+' &middot; '+esc(fmtSmsTime(r.created_at))+'</div>'
-          +'<div class="em-sub">'+esc(r.subject||'')+'</div><div class="em-pv">'+esc(r.preview||'')+'</div>'
+          +'<div class="em-sub">'+esc(r.subject||'')+'</div><div class="em-pv">'+esc(cvTrim(r.preview||''))+'</div>'
           +'<div class="em-act">'+(can?'<button onclick="emOpenLead(\''+r.id+'\')">Open lead</button>':'')+'<button class="g" onclick="emRead(\''+r.id+'\')">Mark read</button></div></div>';
       }).join('');
 }
@@ -8931,8 +9075,10 @@ async function emReadAll(){
 }
 function emOpenLead(id){
   var r=emItems.find(function(x){return x.id===id;}); if(!r) return;
-  emToggle(false);
   var rid=isNaN(+r.record_id)?r.record_id:+r.record_id;
+  var found=(r.record_kind==='task'?(typeof jvLeads!=='undefined'?jvLeads:[]):(typeof leads!=='undefined'?leads:[])).some(function(x){return String(x.id)===String(rid);});
+  if(!found){ showToast('That lead can no longer be found. It may have been deleted.','error'); return; }
+  emToggle(false);
   try{ if(r.record_kind==='task') openJVDetail(rid); else openDetail(rid); }catch(e){ showToast('Could not open that lead','error'); }
 }
 // =================== Assistance (task reminders on every tab) ===================
@@ -9417,6 +9563,7 @@ function render(){
   hoMount();   // floating bot-handoff popup + red count (every tab)
   emMount();   // floating Email button + unread reply count (every tab)
   if(activeSection==='lists'){ renderLists(); return; }
+  if(activeSection==='inbox'){ renderInbox(); return; }
   if(activeSection==='dispo'){ renderDispo(); return; }
   if(activeSection==='jv'){ renderJvAgreements(); return; }
   if(activeSection==='dealcheck'){ renderDealCheck(); return; }
@@ -14834,36 +14981,27 @@ function emailOfferSectionHTML(l, kind){
   kind = kind||'lead';
   var contact = esc((l&&(l.contactEmail||l.email))||'');
   var hasTeam = getTeamMembers().length>0;
-  return '<div class="detail-section"><div class="detail-section-title">&#9993;&#65039; Email Offer</div>'
-    + '<div style="display:flex;flex-direction:column;gap:8px">'
-    +   '<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">'
-    +     '<label class="detail-label" style="min-width:66px">Send from</label>'
-    +     '<select id="email-from-select" class="form-input" style="flex:1;min-width:180px;font-size:12px" onchange="rememberEmailFrom(this.value)">'+emailFromOptionsHTML()+'</select>'
-    +     '<a href="#" onclick="event.preventDefault();showTeamManager();" class="detail-link" style="font-size:11px">Manage team</a>'
-    +   '</div>'
-    +   '<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">'
-    +     '<label class="detail-label" style="min-width:66px">Contact email</label>'
-    +     '<input id="email-contact-addr" class="form-input" type="email" placeholder="seller-or-agent@email.com" value="'+contact+'" style="flex:1;min-width:180px;font-size:12px">'
-    +   '</div>'
-    +   '<div style="display:flex;gap:8px;flex-wrap:wrap">'
-    +     '<button class="btn btn-primary btn-sm" onclick="sendEmailOffer(\''+kind+'\','+l.id+')">&#9993;&#65039; Send Email Offer</button>'
-    +     '<button class="btn btn-secondary btn-sm" title="Searches your Gmail for the existing thread — by contact email if you have one, otherwise by the property address" onclick="followUpEmail(\''+kind+'\','+l.id+')">&#128269; Follow Up Email</button>'
-    +   '</div>'
-    +   '<div style="border:1px solid var(--border);border-radius:8px;padding:10px;display:flex;flex-direction:column;gap:6px">'
-    +     '<div style="font-size:12px;font-weight:700">&#128247; Ask the seller / contact</div>'
-    +     '<label style="font-size:12px"><input type="checkbox" id="eq-photos" checked> Do you have interior pictures of the property?</label>'
-    +     '<label style="font-size:12px"><input type="checkbox" id="eq-price" checked> Is the seller flexible on price / would they consider a lower price?</label>'
-    +     '<textarea id="eq-note" class="form-input" rows="2" spellcheck="true" placeholder="Add your own note (optional) — spelling and grammar get tidied in the email" style="font-size:12px;resize:vertical"></textarea>'
-    +     '<div><button class="btn btn-primary btn-sm" onclick="sendQuestionEmail(\''+kind+'\','+l.id+')">&#9993;&#65039; Send Questions</button></div>'
-    +   '</div>'
-    +   '<div style="border:1px solid var(--border);border-radius:8px;padding:10px;display:flex;flex-direction:column;gap:6px">'
-    +     '<div style="font-size:12px;font-weight:700">&#127970; Agent Outreach</div>'
-    +     '<label style="font-size:12px"><input type="checkbox" id="ea-avail" checked> Is the property still available?</label>'
-    +     '<label style="font-size:12px"><input type="checkbox" id="ea-lower" checked> Would the seller accept a lower offer?</label>'
-    +     '<textarea id="ea-note" class="form-input" rows="2" spellcheck="true" placeholder="Add your own note (optional) — spelling and grammar get tidied in the email" style="font-size:12px;resize:vertical"></textarea>'
-    +     '<div><button class="btn btn-primary btn-sm" onclick="sendAgentOutreach(\''+kind+'\','+l.id+')">&#9993;&#65039; Send Agent Outreach</button></div>'
-    +   '</div>'
-    +   (hasTeam?'':'<div style="font-size:11px;color:var(--text4)">Tip: add your teammates under &ldquo;Manage team&rdquo; so you can log who the offer was sent from.</div>')
+  function card(ic,title,sub,inner){
+    return '<details class="em2-card"><summary><span class="em2-ic">'+ic+'</span><span><div class="em2-tt">'+title+'</div><div class="em2-sub">'+sub+'</div></span><span class="em2-chev">&#9654;</span></summary><div class="em2-body">'+inner+'</div></details>';
+  }
+  return '<div class="detail-section"><div class="detail-section-title">&#9993;&#65039; Email</div><div class="em2">'
+    + '<div class="em2-row">'
+    +   '<div class="em2-f"><label>To</label><input id="email-contact-addr" class="form-input" type="email" placeholder="seller-or-agent@email.com" value="'+contact+'"></div>'
+    +   '<div class="em2-f"><label>Send replies to <a href="#" onclick="event.preventDefault();showTeamManager();" class="detail-link" style="font-weight:500">Manage team</a></label><select id="email-from-select" class="form-input" onchange="rememberEmailFrom(this.value)">'+emailFromOptionsHTML()+'</select></div>'
+    + '</div>'
+    + card('&#128176;','Offer','Address and price filled in','<div class="em2-sub">Opens the offer email ready to review and send.</div><button class="btn btn-primary btn-sm em2-go" onclick="sendEmailOffer(\''+kind+'\','+l.id+')">Write offer</button>')
+    + card('&#128247;','Questions to the seller','Photos and price flexibility',
+        '<label class="ck"><input type="checkbox" id="eq-photos" checked> Do you have interior pictures of the property?</label>'
+       +'<label class="ck"><input type="checkbox" id="eq-price" checked> Is the seller flexible on price / would they consider a lower price?</label>'
+       +'<textarea id="eq-note" class="form-input" rows="2" spellcheck="true" placeholder="Add your own note (optional). Spelling and grammar get tidied."></textarea>'
+       +'<button class="btn btn-primary btn-sm em2-go" onclick="sendQuestionEmail(\''+kind+'\','+l.id+')">Write questions</button>')
+    + card('&#127970;','Agent outreach','Still available, lower offer',
+        '<label class="ck"><input type="checkbox" id="ea-avail" checked> Is the property still available?</label>'
+       +'<label class="ck"><input type="checkbox" id="ea-lower" checked> Would the seller accept a lower offer?</label>'
+       +'<textarea id="ea-note" class="form-input" rows="2" spellcheck="true" placeholder="Add your own note (optional). Spelling and grammar get tidied."></textarea>'
+       +'<button class="btn btn-primary btn-sm em2-go" onclick="sendAgentOutreach(\''+kind+'\','+l.id+')">Write outreach</button>')
+    + '<div class="em2-quick"><button class="btn btn-secondary btn-sm" title="Searches your Gmail for older emails with this contact" onclick="followUpEmail(\''+kind+'\','+l.id+')">&#128269; Find older emails in Gmail</button>'
+    + (hasTeam?'':'<span class="em2-sub">Tip: add teammates under &ldquo;Manage team&rdquo;.</span>')+'</div>'
     + '</div></div>';
 }
 function rememberEmailFrom(v){ if(v) localStorage.setItem('crm_email_from', v); }
@@ -15081,30 +15219,42 @@ async function crmEmailSend(){
 async function crmEmailLoadThread(kind,id){
   var box=document.getElementById('crm-email-thread'); if(!box) return;
   try{
-    var rows=await sbFetch('crm_emails?record_kind=eq.'+kind+'&record_id=eq.'+encodeURIComponent(String(id))+'&direction=eq.in&order=created_at.desc&limit=30');
+    var rows=await sbFetch('crm_emails_inbox?record_kind=eq.'+kind+'&record_id=eq.'+encodeURIComponent(String(id))+'&order=created_at.asc&limit=100');
     if(!rows||!rows.length){ box.innerHTML=''; return; }
-    var unread=rows.filter(function(r){ return !r.read_at; }).map(function(r){ return r.id; });
+    var unread=rows.filter(function(r){ return r.direction==='in' && !r.read_at; }).map(function(r){ return r.id; });
     crmEmailRows={}; rows.forEach(function(r){ crmEmailRows[r.id]=r; });
-    box.innerHTML='<div style="font-size:11px;color:#15803d;font-weight:700;margin-bottom:4px">&#8617;&#65039; Replies ('+rows.length+')'+(unread.length?' &middot; '+unread.length+' new':'')+'</div>'
-      +'<div style="max-height:320px;overflow-y:auto;padding:2px 12px;background:#f0fdf4;border:1px solid #bbf7d0;border-radius:10px">'
-      + rows.map(function(r){
-          var txt=String(r.body_text||'').trim(); if(txt.length>3000) txt=txt.slice(0,3000)+'\u2026';
-          return '<div style="padding:8px 0;border-bottom:1px solid #bbf7d0;font-size:12.5px"><div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap"><span style="font-weight:700;color:#15803d">Reply from '+esc(r.from_addr)+'</span>'+(r.read_at?'':'<span style="background:#16a34a;color:#fff;border-radius:6px;padding:0 6px;font-size:10px;font-weight:800">NEW</span>')+'<span style="font-size:11px;color:var(--text4)">'+esc(fmtSmsTime(r.created_at))+'</span><span style="flex:1"></span><button class="btn btn-secondary btn-sm" onclick="crmEmailReply(\''+r.id+'\')">&#8617;&#65039; Reply</button></div>'
-            +'<div style="font-size:12px;color:var(--text2);margin:2px 0">'+esc(r.subject||'')+'</div><div style="white-space:pre-wrap;font-size:12.5px">'+esc(txt)+'</div></div>';
-        }).join('')+'</div>';
+    var last=null; rows.forEach(function(r){ if(r.direction==='in') last=r; });
+    box.innerHTML='<div style="font-size:11px;color:#1d4ed8;font-weight:800;margin-bottom:4px">&#128172; Conversation ('+rows.length+')'+(unread.length?' &middot; '+unread.length+' new':'')+'</div>'
+      +'<div class="cv-wrap">'+rows.map(cvBubble).join('')+'</div>'
+      +(last?'<div style="margin-top:6px"><button class="btn btn-primary btn-sm" onclick="crmEmailReply(\''+last.id+'\')">&#8617;&#65039; Reply</button></div>':'');
+    var cw=box.querySelector('.cv-wrap'); if(cw) cw.scrollTop=cw.scrollHeight;
     if(unread.length){
       try{ await sbFetch('crm_emails?id=in.('+unread.join(',')+')','PATCH',{read_at:new Date().toISOString()}); }
       catch(e2){ console.error('could not mark replies read', e2); }
       if(typeof emLoad==='function') emLoad();
     }
   }catch(e){
-    box.innerHTML='<div style="font-size:11.5px;color:#dc2626">Could not load replies: '+esc(String(e.message||e).slice(0,160))+'</div>';
+    box.innerHTML='<div style="font-size:11.5px;color:#dc2626">Could not load the conversation: '+esc(String(e.message||e).slice(0,160))+'</div>';
   }
+}
+// Keep only what the person wrote: cut the quoted original ("On ... wrote:" and lines starting with ">").
+function cvTrim(t){
+  t=String(t||'').replace(/\r/g,'');
+  var m=t.search(/\n\s*On\s[\s\S]{5,260}?wrote:/i); if(m>0) t=t.slice(0,m);
+  t=t.replace(/(\n\s*>[^\n]*)+\s*$/,'');
+  return t.trim();
+}
+function cvBubble(r){
+  var isIn=r.direction==='in', fail=(r.status==='failed');
+  var txt=(isIn?cvTrim(r.body):String(r.body||'').trim()); if(txt.length>3000) txt=txt.slice(0,3000)+'\u2026';
+  var who=isIn?('<span class="cv-tag cv-tag-in">REPLY</span>from '+esc(r.from_addr||'')):(fail?'<span class="cv-tag cv-tag-fail">NOT SENT</span>':'<span class="cv-tag cv-tag-out">SENT</span>by '+(r.sender_key==='biruk'?'Biruk':'Mike'));
+  return '<div class="cv-b '+(isIn?'cv-in':'cv-out')+(fail?' cv-fail':'')+'"><div class="cv-m">'+who+' &middot; '+esc(fmtSmsTime(r.created_at))+(isIn&&!r.read_at?'<span class="cv-new">NEW</span>':'')+'</div>'
+    +(r.subject?'<div style="font-weight:700;font-size:12px;margin-bottom:3px">'+esc(r.subject)+'</div>':'')+((!isIn && txt.length>200)?'<details class="cv-d"><summary>'+esc(txt.slice(0,150).replace(/\s+/g,' '))+'\u2026 <span class="cv-more">Show full email</span></summary>'+esc(txt)+'</details>':esc(txt))+(fail&&r.error?'<div style="color:#b91c1c;font-size:11.5px;margin-top:4px">'+esc(r.error)+'</div>':'')+'</div>';
 }
 function crmEmailReply(rowId){
   var r=crmEmailRows[rowId]; if(!r) return;
   var kind=r.record_kind, id=(kind==='task'||kind==='lead')?(isNaN(+r.record_id)?r.record_id:+r.record_id):null; if(id===null) return;
-  var subj=/^re:/i.test(r.subject||'')?r.subject:('Re: '+(r.subject||''));
+  var subj=/^re:/i.test(r.subject||'')?r.subject:('Re: '+(r.subject||'')); r.body_text=r.body;
   var from=(r.sender_key==='biruk')?'birukmestate@gmail.com':'contact@mestate.info';
   crmEmailOpenCompose({kind:kind, id:id, type:'Emailed', to:r.from_addr, subject:subj, body:'', from:from, bodyHasSig:false});
 }
