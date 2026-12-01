@@ -8966,7 +8966,7 @@ function renderInbox(){
     var lb2=ibLabel(sel), canReply=(sel.kind==='lead'||sel.kind==='task');
     var key=sel.last.sender_key||'micky';
     thread='<div class="ib-hd"><b>'+esc(lb2.n)+'</b><span style="font-size:12px;color:var(--text3)">'+esc(lb2.a)+'</span><span style="flex:1"></span>'
-      +(canReply?'<button class="btn btn-secondary btn-sm" onclick="ibOpenLead()">Open lead</button>':'')+'<button class="btn btn-secondary btn-sm ib-back" onclick="ibBack()">&larr; Back</button></div>'
+      +(sel.unread?'<button class="btn btn-primary btn-sm" style="background:#16a34a;border-color:#16a34a" onclick="ibHandled()">&#10003; Handled</button>':'')+(canReply?'<button class="btn btn-secondary btn-sm" onclick="ibOpenLead()">Open lead</button>':'')+'<button class="btn btn-secondary btn-sm ib-back" onclick="ibBack()">&larr; Back</button></div>'
       +'<div class="ib-msgs" id="ib-msgs">'+sel.rows.map(cvBubble).join('')+'</div>'
       +(canReply?'<div class="ib-cmp"><textarea id="ib-text" class="form-input" placeholder="Write a reply. Your signature is added automatically."></textarea>'
         +'<div style="display:flex;gap:8px;align-items:center"><span style="font-size:12px;color:var(--text3)">From MEstate &middot; replies to</span><select id="ib-from" class="form-input" style="width:auto">'+(crmMyKey()?'':'<option value="micky"'+(key==='micky'?' selected':'')+'>Mike</option>')+'<option value="biruk"'+((key==='biruk'||crmMyKey())?' selected':'')+'>Biruk</option></select><span style="flex:1"></span><button id="ib-send" class="btn btn-primary" onclick="ibSend()">&#9993;&#65039; Send</button></div><div id="ib-err" style="color:#dc2626;font-size:12.5px;font-weight:600"></div></div>'
@@ -8980,14 +8980,22 @@ function renderInbox(){
 function ibSetFilter(f){ ibFilter=f; renderInbox(); }
 function ibSetQ(v){ ibQ=v; var pos=v.length; renderInbox(); var q=document.getElementById('ib-q'); if(q){ q.focus(); q.setSelectionRange(pos,pos); } }
 function ibBack(){ ibSel=''; renderInbox(); }
-async function ibOpen(key){
-  ibSel=key; renderInbox();
-  var g=ibGroups().find(function(x){return x.key===key;}); if(!g) return;
+function ibOpen(key){ ibSel=key; renderInbox(); }   // opening a conversation does NOT clear the notification; only Handled does
+async function ibHandled(){
+  var g=ibGroups().find(function(x){return x.key===ibSel;}); if(!g) return;
   var ids=g.rows.filter(function(r){return r.direction==='in' && !r.read_at;}).map(function(r){return r.id;});
   if(!ids.length) return;
-  try{ await sbFetch('crm_emails?id=in.('+ids.join(',')+')','PATCH',{read_at:new Date().toISOString()}); var now=new Date().toISOString(); ibRows.forEach(function(r){ if(ids.indexOf(r.id)>-1) r.read_at=now; }); }
-  catch(e){ showToast('Could not mark read','error'); }
+  try{ var now=new Date().toISOString(); await sbFetch('crm_emails?id=in.('+ids.join(',')+')','PATCH',{read_at:now}); ibRows.forEach(function(r){ if(ids.indexOf(r.id)>-1) r.read_at=now; }); }
+  catch(e){ showToast('Could not mark as handled','error'); }
   if(activeSection==='inbox') renderInbox(); if(typeof emLoad==='function') emLoad();
+}
+async function crmEmailHandled(kind,id){
+  try{
+    var rows=await sbFetch('crm_emails_inbox?record_kind=eq.'+kind+'&record_id=eq.'+encodeURIComponent(String(id))+'&direction=eq.in&read_at=is.null&select=id');
+    var ids=(rows||[]).map(function(r){return r.id;});
+    if(ids.length) await sbFetch('crm_emails?id=in.('+ids.join(',')+')','PATCH',{read_at:new Date().toISOString()});
+  }catch(e){ showToast('Could not mark as handled','error'); }
+  if(typeof emLoad==='function') emLoad(); crmEmailLoadThread(kind,id);
 }
 function ibOpenLead(){
   var g=ibGroups().find(function(x){return x.key===ibSel;}); if(!g) return;
@@ -15169,7 +15177,7 @@ function crmEmailSigHTML(key){
   function row(i,h){ return '<tr><td style="padding:2px 8px 2px 0;font-size:13.5px">'+i+'</td><td style="padding:2px 0;font-size:13.5px">'+h+'</td></tr>'; }
   function lk(h,t,c){ return '<a href="'+h+'" style="color:'+c+';text-decoration:underline">'+esc(t)+'</a>'; }
   return '<div style="font-family:Arial,Helvetica,sans-serif;color:#222;font-size:13.5px;line-height:1.4">'
-    +'<div style="margin:0 0 6px">--</div><div style="padding-left:24px"><a href="'+SITE+'"><img src="'+LOGO+'" alt="MEstate" width="72" style="display:block;width:72px;height:auto;border:0;margin:0 0 4px"></a>'
+    +'<div style="margin:0 0 6px">--</div><div><a href="'+SITE+'"><img src="'+LOGO+'" alt="MEstate" width="72" style="display:block;width:72px;height:auto;border:0;margin:0 0 4px"></a>'
     +'<div style="font-size:15px;font-weight:bold;font-style:italic;margin:2px 0"><i>'+esc(P.name)+'</i></div>'
     +(P.title?'<div style="font-size:13.5px;font-style:italic;margin:0 0 4px">'+esc(P.title)+'</div>':'')+'</div>'
     +'<div style="border-top:2px solid #d4d4d4;width:260px;max-width:100%;margin:8px 0 6px"></div>'
@@ -15258,13 +15266,8 @@ async function crmEmailLoadThread(kind,id){
     var last=null; rows.forEach(function(r){ if(r.direction==='in') last=r; });
     box.innerHTML='<div style="font-size:11px;color:#1d4ed8;font-weight:800;margin-bottom:4px">&#128172; Conversation ('+rows.length+')'+(unread.length?' &middot; '+unread.length+' new':'')+'</div>'
       +'<div class="cv-wrap">'+rows.map(cvBubble).join('')+'</div>'
-      +(last?'<div style="margin-top:6px"><button class="btn btn-primary btn-sm" onclick="crmEmailReply(\''+last.id+'\')">&#8617;&#65039; Reply</button></div>':'');
+      +(last?'<div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap"><button class="btn btn-primary btn-sm" onclick="crmEmailReply(\''+last.id+'\')">&#8617;&#65039; Reply</button>'+(unread.length?'<button class="btn btn-sm" style="background:#16a34a;color:#fff;border:none" onclick="crmEmailHandled(\''+kind+'\',\''+id+'\')">&#10003; Handled</button>':'')+'</div>':'');
     var cw=box.querySelector('.cv-wrap'); if(cw) cw.scrollTop=cw.scrollHeight;
-    if(unread.length){
-      try{ await sbFetch('crm_emails?id=in.('+unread.join(',')+')','PATCH',{read_at:new Date().toISOString()}); }
-      catch(e2){ console.error('could not mark replies read', e2); }
-      if(typeof emLoad==='function') emLoad();
-    }
   }catch(e){
     box.innerHTML='<div style="font-size:11.5px;color:#dc2626">Could not load the conversation: '+esc(String(e.message||e).slice(0,160))+'</div>';
   }

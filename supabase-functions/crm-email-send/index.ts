@@ -49,7 +49,7 @@ function sigHtml(k: string): string {
   const link = (href: string, t: string, color: string) => '<a href="' + href + '" style="color:' + color + ';text-decoration:underline">' + esc(t) + '</a>';
   return '<div style="font-family:Arial,Helvetica,sans-serif;color:#222222;font-size:13.5px;line-height:1.4;margin-top:14px">'
     + '<div style="margin:0 0 6px">--</div>'
-    + '<div style="padding-left:24px"><a href="' + SITE + '"><img src="' + LOGO + '" alt="MEstate" width="72" style="display:block;width:72px;height:auto;border:0;margin:0 0 4px"></a>'
+    + '<div><a href="' + SITE + '"><img src="' + LOGO + '" alt="MEstate" width="72" style="display:block;width:72px;height:auto;border:0;margin:0 0 4px"></a>'
     + '<div style="font-size:15px;font-weight:bold;font-style:italic;margin:2px 0"><i>' + esc(p.name) + '</i></div>'
     + (p.title ? '<div style="font-size:13.5px;font-style:italic;margin:0 0 4px">' + esc(p.title) + '</div>' : '') + '</div>'
     + '<div style="border-top:2px solid #d4d4d4;width:260px;max-width:100%;margin:8px 0 6px"></div>'
