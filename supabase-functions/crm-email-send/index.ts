@@ -78,13 +78,13 @@ Deno.serve(async (req) => {
     const sk = oneLine(b.sender_key);
     const sender = SENDERS[sk];
     const to = oneLine(b.to);
-    const subject = oneLine(b.subject).slice(0, 300);
+    const subject = oneLine(b.subject).slice(0, 300) || 'Message from MEstate'; // subject is optional
     const body = String(b.body ?? '').replace(/\r/g, '').slice(0, 20000);
     const clientId = oneLine(b.client_id).slice(0, 80);
     if (!kind || !recordId) return json({ ok: false, reason: 'bad_record' }, 400);
     if (!sender) return json({ ok: false, reason: 'bad_sender' }, 400);
     if (!EMAIL_RE.test(to)) return json({ ok: false, reason: 'bad_to', detail: 'That is not a valid email address.' }, 400);
-    if (!subject || !body.trim()) return json({ ok: false, reason: 'empty', detail: 'Subject and message are required.' }, 400);
+    if (!body.trim()) return json({ ok: false, reason: 'empty', detail: 'Message is required.' }, 400);
     if (!clientId) return json({ ok: false, reason: 'no_client_id' }, 400);
 
     // who is logged in (for the history line)

@@ -15173,7 +15173,7 @@ function crmEmailOpenCompose(o){
     + '<label class="detail-label">From</label><div class="form-input" style="width:100%;margin-bottom:8px;font-weight:700;background:var(--surface2,#f1f5f9)">MEstate</div>'
     + '<label class="detail-label">Send replies to</label><select id="crm-em-from" class="form-input" style="width:100%;margin-bottom:8px" onchange="crmEmailSwapSig()">'+opts+'</select>'
     + '<label class="detail-label">To</label><input id="crm-em-to" class="form-input" type="email" style="width:100%;margin-bottom:8px" value="'+esc(o.to)+'">'
-    + '<label class="detail-label">Subject</label><input id="crm-em-subj" class="form-input" style="width:100%;margin-bottom:8px" value="'+esc(o.subject)+'">'
+    + '<label class="detail-label">Subject <span style="font-weight:400;color:var(--text3,#64748b)">(optional)</span></label><input id="crm-em-subj" class="form-input" style="width:100%;margin-bottom:8px" value="'+esc(o.subject)+'">'
     + '<label class="detail-label">Message</label><textarea id="crm-em-body" class="form-input" rows="11" spellcheck="true" style="width:100%;resize:vertical;font-size:13px">'+esc(body)+'</textarea>'
     + '<label class="detail-label" style="margin-top:8px;display:block">Signature (added automatically)</label>'
     + '<iframe id="crm-em-sig" style="width:100%;height:300px;border:1px solid var(--border,#e2e8f0);border-radius:8px;background:#fff"></iframe>'
@@ -15195,7 +15195,7 @@ async function crmEmailSend(){
   var to=gv('crm-em-to').trim(), subject=gv('crm-em-subj').trim(), body=gv('crm-em-body'), key=gv('crm-em-from');
   var err=document.getElementById('crm-em-err'), btn=document.getElementById('crm-em-send');
   err.textContent='';
-  if(!to || !subject || !body.trim()){ err.textContent='To, subject and message are all required.'; return; }
+  if(!to || !body.trim()){ err.textContent='To and message are required (subject is optional).'; return; }
   var c=crmEmailCtx, ctx=emailRecordFor(c.kind, c.id);
   if(!ctx){ err.textContent='Could not find this lead any more. Close this window and try again.'; return; }
   crmEmailBusy=true; btn.disabled=true; btn.textContent='Sending\u2026';
