@@ -14985,6 +14985,7 @@ function emailOfferSectionHTML(l, kind){
     return '<details class="em2-card"><summary><span class="em2-ic">'+ic+'</span><span><div class="em2-tt">'+title+'</div><div class="em2-sub">'+sub+'</div></span><span class="em2-chev">&#9654;</span></summary><div class="em2-body">'+inner+'</div></details>';
   }
   return '<div class="detail-section"><div class="detail-section-title">&#9993;&#65039; Email</div><div class="em2">'
+    + '<div class="em2-quick" style="margin-bottom:10px"><button class="btn btn-secondary btn-sm" title="Searches your Gmail for older emails with this contact" onclick="followUpEmail(\''+kind+'\','+l.id+')">&#128269; Find older emails in Gmail</button></div>'
     + '<div class="em2-row">'
     +   '<div class="em2-f"><label>To</label><input id="email-contact-addr" class="form-input" type="email" placeholder="seller-or-agent@email.com" value="'+contact+'"></div>'
     +   '<div class="em2-f"><label>Send replies to <a href="#" onclick="event.preventDefault();showTeamManager();" class="detail-link" style="font-weight:500">Manage team</a></label><select id="email-from-select" class="form-input" onchange="rememberEmailFrom(this.value)">'+emailFromOptionsHTML()+'</select></div>'
@@ -15000,8 +15001,7 @@ function emailOfferSectionHTML(l, kind){
        +'<label class="ck"><input type="checkbox" id="ea-lower" checked> Would the seller accept a lower offer?</label>'
        +'<textarea id="ea-note" class="form-input" rows="2" spellcheck="true" placeholder="Add your own note (optional). Spelling and grammar get tidied."></textarea>'
        +'<button class="btn btn-primary btn-sm em2-go" onclick="sendAgentOutreach(\''+kind+'\','+l.id+')">Write outreach</button>')
-    + '<div class="em2-quick"><button class="btn btn-secondary btn-sm" title="Searches your Gmail for older emails with this contact" onclick="followUpEmail(\''+kind+'\','+l.id+')">&#128269; Find older emails in Gmail</button>'
-    + (hasTeam?'':'<span class="em2-sub">Tip: add teammates under &ldquo;Manage team&rdquo;.</span>')+'</div>'
+    + (hasTeam?'':'<div class="em2-quick"><span class="em2-sub">Tip: add teammates under &ldquo;Manage team&rdquo;.</span></div>')
     + '</div></div>';
 }
 function rememberEmailFrom(v){ if(v) localStorage.setItem('crm_email_from', v); }
@@ -15029,17 +15029,19 @@ function buildEmailSignature(from){
 }
 function buildOfferBody(addr, price, from){
   return 'Hello,\n\n'
-    + 'Below is a summary of our proposed offer. If the seller agrees to the terms, we will prepare and submit a formal offer for the property.\n\n'
+    + 'Below is a summary of our proposed offer for your review. If everything looks good, we\'ll proceed with submitting the official offer.\n\n'
     + 'Address: ' + (addr||'') + '\n\n'
     + 'Buyer: Hiredwise LLC or Entity\n'
-    + 'Offer Price: $' + (price||'') + '\n'
+    + 'Offer Price: $' + (price||'') + '\n\n'
     + 'Earnest Money Deposit: $\n'
-    + 'Settlement Date: 30 days or less\n'
+    + 'Settlement Date: 21 days or less\n'
     + 'Financing Type: Cash / Hard Money Lending\n'
-    + 'Contingencies: 5-day inspection period for due diligence. Buyer retains the right to assign the contract, in whole or in part, to a contractor, lender, partner, affiliate, or other permitted assignee.\n\n'
+    + 'Contingencies: 5-day inspection period for due diligence.\n\n'
     + 'Closing Costs: Split between Buyer and Seller\n\n'
     + 'Agent Commission: Paid by Seller\n\n'
-    + 'We are open to having you or a colleague from your brokerage or another firm represent us on this transaction and work with us to close the deal. Alternatively, we are comfortable proceeding as an unrepresented buyer and reviewing the contract directly.\n\n\n'
+    + 'We are open to having you or a colleague from your brokerage represent us. We are also ok coming in unrepresented or having our team\'s agent represent us.\n\n'
+    + 'Addendum:\n\n'
+    + 'Buyer may assign this Agreement, in whole or in part, to partner, Lender, contractor of affilated party. Buyer shall have five (5) calendar days from the Effective Date for inspections and due diligence, with the right to terminate or negotiate.  Any assignment shall not alter or waive any terms or protections of the original Agreement, which remains in full force and effect.\n\n\n'
     + buildEmailSignature(from);
 }
 // Save the entered email onto the record (as its Email/contact field) + persist,
