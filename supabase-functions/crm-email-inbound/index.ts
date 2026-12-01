@@ -1,6 +1,6 @@
 // crm-email-inbound — Resend webhook (event email.received) for replies to r-<token>@mail.mestate.win.
 // verify_jwt = false (Resend cannot send a JWT); protected by a secret in the URL (?s=) kept in app_config.email_inbound_secret.
-// 1) fetch the full email from Resend  2) match the token to the lead it was sent from  3) save it in crm_emails
+// 1) fetch the full email from Resend  2) match it to the lead (old r-<token> address, else who replied + subject)  3) save it in crm_emails
 // 4) copy it ONLY to the sender's own inbox (Micky -> contact@mestate.info, Biruk -> birukmestate@gmail.com).
 // Errors return 500 so Resend retries; nothing is swallowed.
 // Reading a received email needs a Resend key that is allowed to READ: secret RESEND_READ_KEY (full access). Sending the copy uses RESEND_API_KEY.
@@ -51,6 +51,16 @@ Deno.serve(async (req) => {
     if (token) {
       const { data: out } = await admin.from('crm_emails').select('record_kind,record_id,sender_key').eq('direction', 'out').eq('token', token).limit(1);
       if (out && out[0]) { kind = out[0].record_kind; recordId = out[0].record_id; senderKey = out[0].sender_key || ''; }
+    }
+    // Replies go to the clean address mestate@ (no code in it): find the email we sent to this person, preferring the same subject.
+    if (!senderKey) {
+      const norm = (x: string) => x.replace(/^((re|fwd?):\s*)+/i, '').trim().toLowerCase();
+      const since = new Date(Date.now() - 120 * 86400000).toISOString();
+      const { data: outs } = await admin.from('crm_emails').select('record_kind,record_id,sender_key,subject,token').eq('direction', 'out').eq('status', 'sent').ilike('to_addr', from.replace(/[\\%_]/g, '\\$&')).gte('created_at', since).order('created_at', { ascending: false }).limit(20);
+      if (outs && outs.length) {
+        const pick = outs.find((o: any) => norm(o.subject || '') === norm(subject)) || outs[0];
+        kind = pick.record_kind; recordId = pick.record_id; senderKey = pick.sender_key || ''; token = pick.token || token;
+      }
     }
     // mail written straight to micky@ / biruk@ (not a reply to a CRM email) still goes ONLY to that person's own inbox
     if (!senderKey) { for (const a of toList) { const m = a.match(/^(micky|biruk)@mail\.mestate\.win$/i); if (m) { senderKey = m[1].toLowerCase(); break; } } }

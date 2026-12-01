@@ -469,6 +469,21 @@
   .ho-item{border:1px solid var(--border);border-left:4px solid #f59e0b;border-radius:11px;padding:10px;margin-bottom:8px;background:var(--surface);}
   .ho-toast{position:fixed;right:22px;bottom:150px;z-index:390;max-width:320px;background:#0f172a;color:#fff;padding:12px 16px;border-radius:12px;font-size:13.5px;box-shadow:0 12px 36px rgba(0,0,0,.4);cursor:pointer;display:none;}
   .ho-toast.on{display:block;}
+  /* ============ Email replies button (floating, sits above Assistance / Important / handoffs) ============ */
+  .em-fab{position:fixed;right:22px;bottom:84px;z-index:361;display:none;align-items:center;gap:8px;border:none;cursor:pointer;background:linear-gradient(135deg,#2563eb,#1d4ed8);color:#fff;font-weight:800;font-size:14px;padding:12px 18px;border-radius:999px;box-shadow:0 8px 24px rgba(37,99,235,.45);}
+  .em-fab.on{display:flex;animation:empulse 2s infinite;}
+  @keyframes empulse{0%{box-shadow:0 0 0 0 rgba(37,99,235,.5)}70%{box-shadow:0 0 0 10px rgba(37,99,235,0)}100%{box-shadow:0 0 0 0 rgba(37,99,235,0)}}
+  .em-badge{position:absolute;top:-8px;right:-4px;min-width:24px;height:24px;border-radius:12px;background:#dc2626;color:#fff;font-size:13px;font-weight:800;display:flex;align-items:center;justify-content:center;padding:0 6px;border:2px solid #fff;}
+  .em-panel{position:fixed;right:22px;bottom:146px;z-index:366;width:420px;max-width:calc(100vw - 32px);max-height:70vh;background:var(--surface);border:1px solid var(--border);border-radius:16px;box-shadow:0 20px 60px rgba(0,0,0,.3);display:none;flex-direction:column;overflow:hidden;}
+  .em-panel.open{display:flex;}
+  .em-head{background:linear-gradient(135deg,#2563eb,#1d4ed8);color:#fff;padding:14px 16px;display:flex;justify-content:space-between;align-items:center;}
+  .em-head small{display:block;opacity:.9;font-weight:500;font-size:11px;}
+  .em-x{background:rgba(255,255,255,.25);border:none;color:#fff;width:28px;height:28px;border-radius:8px;cursor:pointer;}
+  .em-list{overflow:auto;padding:8px 10px 12px;}
+  .em-item{border:1px solid var(--border);border-left:4px solid #2563eb;border-radius:11px;padding:10px;margin-bottom:8px;background:var(--surface);}
+  .em-t{font-weight:800;font-size:13.5px;word-break:break-word;} .em-s{font-size:11.5px;color:var(--text3);margin-top:2px;} .em-sub{font-size:12.5px;font-weight:600;margin-top:4px;word-break:break-word;}
+  .em-pv{font-size:12.5px;color:var(--text2);margin-top:3px;white-space:pre-wrap;word-break:break-word;max-height:70px;overflow:hidden;}
+  .em-act{display:flex;gap:6px;margin-top:8px;} .em-act button{border:0;border-radius:8px;padding:6px 11px;font-size:12px;font-weight:700;cursor:pointer;background:#2563eb;color:#fff;} .em-act button.g{background:#e2e8f0;color:#0f172a;}
   /* ============ Assistance (floating task reminders, every tab) ============ */
   .asst-fab{position:fixed;right:22px;bottom:22px;z-index:360;display:flex;align-items:center;gap:8px;border:none;cursor:pointer;background:linear-gradient(135deg,#0d9488,#0891b2);color:#fff;font-weight:800;font-size:14px;padding:12px 18px;border-radius:999px;box-shadow:0 8px 24px rgba(8,145,178,.45);}
   .asst-badge{position:absolute;top:-8px;right:-4px;min-width:24px;height:24px;border-radius:12px;background:#dc2626;color:#fff;font-size:13px;font-weight:800;display:none;align-items:center;justify-content:center;padding:0 6px;border:2px solid #fff;animation:asstpulse 1.8s infinite;}
@@ -8856,6 +8871,70 @@ async function hoDelete(id,leadId){
   } else { showToast('Handoff cleared (lead was not found in the CRM list)','warning'); }
   await hoHandled(id);
 }
+// =================== Email replies button (floating, every tab): unread replies caught by the CRM ===================
+var emItems=[], emOpen=false, emErr='', emSeen=null;
+function emMount(){
+  if(authProfile && authProfile.role==='recipient') return;
+  if(document.getElementById('em-root')) return;
+  var root=document.createElement('div'); root.id='em-root';
+  root.innerHTML='<button id="em-fab" class="em-fab" onclick="emToggle()" title="Email replies"><span>&#9993;&#65039;</span><span>Email</span><span id="em-badge" class="em-badge"></span></button>'
+    +'<div id="em-panel" class="em-panel"><div class="em-head"><span><b>&#9993;&#65039; Email replies</b><small>replies to emails sent from the CRM</small></span><button class="em-x" onclick="emToggle(false)">&#10005;</button></div><div id="em-list" class="em-list"></div></div>';
+  document.body.appendChild(root);
+  emLoad(); setInterval(emLoad,30000); setInterval(emPlace,1500);
+}
+// Sit directly above whichever floating buttons are showing (Assistance, Important, bot handoffs).
+function emPlace(){
+  var fab=document.getElementById('em-fab'), pan=document.getElementById('em-panel'); if(!fab) return;
+  var top=window.innerHeight;
+  ['#asst-fab','#asst-impbtn','.ho-fab.on'].forEach(function(sel){ var e=document.querySelector(sel); if(!e) return; var r=e.getBoundingClientRect(); if(r.height>0 && r.top<top) top=r.top; });
+  var b=Math.max(22, window.innerHeight-top+12);
+  fab.style.bottom=b+'px'; if(pan) pan.style.bottom=(b+62)+'px';
+}
+async function emLoad(){
+  try{
+    var rows=await sbFetch('crm_emails_unread?select=*&order=created_at.desc&limit=50')||[];
+    var prev=emSeen; emItems=rows; emErr='';
+    if(prev!==null && rows.length>prev){ var n=rows[0]; try{ showToast('New email reply from '+(n.from_addr||'someone'),'info'); }catch(e){} }
+    emSeen=rows.length;
+  }catch(e){ emErr=String((e&&e.message)||e).slice(0,160); }
+  emRender();
+}
+function emRender(){
+  var fab=document.getElementById('em-fab'), badge=document.getElementById('em-badge'), list=document.getElementById('em-list'); if(!fab) return;
+  var n=emItems.length;
+  fab.classList.toggle('on', n>0 || !!emErr);
+  if(badge) badge.textContent = emErr ? '!' : (n>99?'99+':String(n));
+  emPlace();
+  if(!list) return;
+  if(emErr){ list.innerHTML='<div class="em-item" style="border-left-color:#dc2626"><div class="em-t" style="color:#dc2626">Could not load email replies</div><div class="em-s">'+esc(emErr)+'</div></div>'; return; }
+  if(!n){ list.innerHTML='<div style="padding:18px 6px;color:var(--text3);font-size:13px;text-align:center">No new replies.</div>'; return; }
+  list.innerHTML='<div style="display:flex;justify-content:flex-end;margin-bottom:6px"><button class="btn btn-secondary btn-sm" onclick="emReadAll()">Mark all read</button></div>'
+    + emItems.map(function(r){
+        var lab=emLeadLabel(r), can=(r.record_kind==='lead'||r.record_kind==='task');
+        return '<div class="em-item"><div class="em-t">'+esc(lab)+'</div><div class="em-s">Reply from '+esc(r.from_addr||'')+' &middot; '+esc(fmtSmsTime(r.created_at))+'</div>'
+          +'<div class="em-sub">'+esc(r.subject||'')+'</div><div class="em-pv">'+esc(r.preview||'')+'</div>'
+          +'<div class="em-act">'+(can?'<button onclick="emOpenLead(\''+r.id+'\')">Open lead</button>':'')+'<button class="g" onclick="emRead(\''+r.id+'\')">Mark read</button></div></div>';
+      }).join('');
+}
+function emLeadLabel(r){
+  var id=String(r.record_id||'');
+  if(r.record_kind==='lead'){ var l=(typeof leads!=='undefined'?leads:[]).find(function(x){return String(x.id)===id;}); if(l) return (l.name||l.ownerName||'Lead')+(l.address?' · '+l.address:''); return 'Lead #'+id; }
+  if(r.record_kind==='task'){ var t=(typeof jvLeads!=='undefined'?jvLeads:[]).find(function(x){return String(x.id)===id;}); if(t) return (t.name||'Task')+(t.location?' · '+t.location:''); return 'Task #'+id; }
+  return 'Email not linked to a lead';
+}
+function emToggle(open){ emOpen=(open===undefined)?!emOpen:open; var p=document.getElementById('em-panel'); if(p) p.classList.toggle('open',emOpen); if(emOpen) emLoad(); }
+async function emRead(id){ try{ await sbFetch('crm_emails?id=eq.'+id,'PATCH',{read_at:new Date().toISOString()}); }catch(e){ showToast('Could not mark read','error'); } emLoad(); }
+async function emReadAll(){
+  var ids=emItems.map(function(r){return r.id;}); if(!ids.length) return;
+  try{ await sbFetch('crm_emails?id=in.('+ids.join(',')+')','PATCH',{read_at:new Date().toISOString()}); }catch(e){ showToast('Could not mark read','error'); }
+  emLoad();
+}
+function emOpenLead(id){
+  var r=emItems.find(function(x){return x.id===id;}); if(!r) return;
+  emToggle(false);
+  var rid=isNaN(+r.record_id)?r.record_id:+r.record_id;
+  try{ if(r.record_kind==='task') openJVDetail(rid); else openDetail(rid); }catch(e){ showToast('Could not open that lead','error'); }
+}
 // =================== Assistance (task reminders on every tab) ===================
 var asstView='all', asstNotifs=[], asstNotifDraft={}, asstTasks=[], asstLast=null, asstOpen=false, asstEditing=null, asstUndoT=null, asstDraft=null;
 function asstToday(){ var d=new Date(); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
@@ -9336,6 +9415,7 @@ function render(){
   askMount(); // floating "Ask AI" button (mounts once to #ask-root; survives re-renders)
   asstMount(); // floating Assistance task reminders (every tab)
   hoMount();   // floating bot-handoff popup + red count (every tab)
+  emMount();   // floating Email button + unread reply count (every tab)
   if(activeSection==='lists'){ renderLists(); return; }
   if(activeSection==='dispo'){ renderDispo(); return; }
   if(activeSection==='jv'){ renderJvAgreements(); return; }
@@ -15015,6 +15095,7 @@ async function crmEmailLoadThread(kind,id){
     if(unread.length){
       try{ await sbFetch('crm_emails?id=in.('+unread.join(',')+')','PATCH',{read_at:new Date().toISOString()}); }
       catch(e2){ console.error('could not mark replies read', e2); }
+      if(typeof emLoad==='function') emLoad();
     }
   }catch(e){
     box.innerHTML='<div style="font-size:11.5px;color:#dc2626">Could not load replies: '+esc(String(e.message||e).slice(0,160))+'</div>';

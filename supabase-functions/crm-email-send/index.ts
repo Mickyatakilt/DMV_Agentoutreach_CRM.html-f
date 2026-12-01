@@ -1,6 +1,7 @@
-// crm-email-send — sends ONE 1-to-1 email from the CRM, as Micky (Resend, @mail.mestate.win) or Biruk (his real Gmail over SMTP).
+// crm-email-send — sends ONE 1-to-1 email from the CRM through Resend. Recipients only ever see "MEstate <mestate@mail.mestate.win>".
 // Body: { record_kind:'lead'|'task', record_id, sender_key:'micky'|'biruk', to, subject, body, client_id }. verify_jwt = true.
-// Replies are addressed to r-<token>@mail.mestate.win; crm-email-inbound catches them and files them on the same lead.
+// sender_key decides WHO GETS THE REPLIES (micky -> contact@mestate.info, biruk -> his Gmail) and which signature is added; see crm-email-inbound.
+// Replies go to mestate@mail.mestate.win; crm-email-inbound catches them and files them on the same lead.
 // Never silent: every attempt writes a crm_emails row; a failure is stored with its error and returned to the browser.
 import { createClient } from 'jsr:@supabase/supabase-js@2';
 import nodemailer from 'npm:nodemailer@6.9.16';
@@ -9,9 +10,9 @@ const RESEND_KEY = Deno.env.get('RESEND_API_KEY') || '';
 const GMAIL_BIRUK_PASS = (Deno.env.get('GMAIL_BIRUK_APP_PASSWORD') || '').replace(/\s+/g, '');
 const MAIL_DOMAIN = 'mail.mestate.win';
 const SENDERS: Record<string, { name: string; provider: 'resend' | 'gmail'; from: string }> = {
-  // `name` is what the recipient sees as the sender (brand name, not the address). Change here to change it everywhere.
-  micky: { name: 'MEstate', provider: 'resend', from: 'info@' + MAIL_DOMAIN },
-  biruk: { name: 'MEstate', provider: 'resend', from: 'info@' + MAIL_DOMAIN },
+  // `name` is what the recipient sees as the sender (brand name, never a person). Change here to change it everywhere.
+  micky: { name: 'MEstate', provider: 'resend', from: 'mestate@' + MAIL_DOMAIN },
+  biruk: { name: 'MEstate', provider: 'resend', from: 'mestate@' + MAIL_DOMAIN },
 };
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -83,7 +84,8 @@ Deno.serve(async (req) => {
 
     // Claim the client_id first: a double click can never send twice.
     const token = newToken();
-    const replyTo = 'r-' + token + '@' + MAIL_DOMAIN;
+    // Clean address people see when they hit Reply. The CRM finds the lead from who replied + the subject (see crm-email-inbound); `token` is only an internal id.
+    const replyTo = 'MEstate <mestate@' + MAIL_DOMAIN + '>';
     const { data: ins, error: insErr } = await admin.from('crm_emails').insert({
       direction: 'out', record_kind: kind, record_id: recordId, sender_key: sk, from_addr: sender.from, to_addr: to,
       subject, body_text: body, body_html: toHtml(body) + sigHtml(sk), provider: sender.provider, token, client_id: clientId,
@@ -109,8 +111,8 @@ Deno.serve(async (req) => {
       providerId = (JSON.parse(t).id as string) || '';
     } else {
       if (!GMAIL_BIRUK_PASS) {
-        await admin.from('crm_emails').update({ error: 'Biruk Gmail is not connected yet (no app password saved).' }).eq('id', rowId);
-        return json({ ok: false, reason: 'gmail_not_connected', detail: 'Biruk’s Gmail is not connected yet. Ask Mike to finish the Gmail setup.' }, 409);
+        await admin.from('crm_emails').update({ error: 'Gmail sender is not connected (no app password saved).' }).eq('id', rowId);
+        return json({ ok: false, reason: 'gmail_not_connected', detail: 'That Gmail sender is not connected.' }, 409);
       }
       const tr = nodemailer.createTransport({ host: 'smtp.gmail.com', port: 465, secure: true, auth: { user: sender.from, pass: GMAIL_BIRUK_PASS }, connectionTimeout: 15000, socketTimeout: 20000 });
       const info = await tr.sendMail({ from: '"' + sender.name + '" <' + sender.from + '>', to, subject, text: body.replace(/\s+$/, '') + sigText(sk), html: toHtml(body) + sigHtml(sk), replyTo });
