@@ -86,6 +86,19 @@ Deno.serve(async (req) => {
     if (!EMAIL_RE.test(to)) return json({ ok: false, reason: 'bad_to', detail: 'That is not a valid email address.' }, 400);
     if (!body.trim()) return json({ ok: false, reason: 'empty', detail: 'Message is required.' }, 400);
     if (!clientId) return json({ ok: false, reason: 'no_client_id' }, 400);
+    // Attachments: [{ filename, content(base64) }], max 10 files / 10 MB total. Only the file names are kept in the CRM history.
+    const atts: { filename: string; content: string }[] = [];
+    let attBytes = 0;
+    for (const a of (Array.isArray(b.attachments) ? b.attachments.slice(0, 10) : [])) {
+      const fn = oneLine(a?.filename).replace(/[\\/]/g, '_').slice(0, 120);
+      const c = String(a?.content ?? '').replace(/\s+/g, '');
+      if (!fn || !c) continue;
+      if (!/^[A-Za-z0-9+/]+={0,2}$/.test(c)) return json({ ok: false, reason: 'bad_attachment', detail: 'An attachment could not be read.' }, 400);
+      attBytes += Math.floor(c.length * 3 / 4);
+      atts.push({ filename: fn, content: c });
+    }
+    if (attBytes > 10 * 1024 * 1024) return json({ ok: false, reason: 'too_big', detail: 'Attachments are over 10 MB in total.' }, 400);
+    const attNote = atts.length ? '\n\n\u{1F4CE} Attached: ' + atts.map((a) => a.filename).join(', ') : '';
 
     // who is logged in (for the history line)
     let sentBy = '';
@@ -100,7 +113,7 @@ Deno.serve(async (req) => {
     const replyTo = 'MEstate <mestate@' + MAIL_DOMAIN + '>';
     const { data: ins, error: insErr } = await admin.from('crm_emails').insert({
       direction: 'out', record_kind: kind, record_id: recordId, sender_key: sk, from_addr: sender.from, to_addr: to,
-      subject, body_text: body, body_html: toHtml(body) + sigHtml(sk), provider: sender.provider, token, client_id: clientId,
+      subject, body_text: body + attNote, body_html: toHtml(body + attNote) + sigHtml(sk), provider: sender.provider, token, client_id: clientId,
       status: 'failed', error: 'sending…', sent_by: sentBy,
     }).select('id').single();
     if (insErr) {
@@ -115,8 +128,8 @@ Deno.serve(async (req) => {
       const r = await fetch('https://api.resend.com/emails', {
         method: 'POST',
         headers: { Authorization: 'Bearer ' + RESEND_KEY, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ from: sender.name + ' <' + sender.from + '>', to: [to], subject, text: body.replace(/\s+$/, '') + sigText(sk), html: toHtml(body) + sigHtml(sk), reply_to: replyTo }),
-        signal: AbortSignal.timeout(20000),
+        body: JSON.stringify({ from: sender.name + ' <' + sender.from + '>', to: [to], subject, text: body.replace(/\s+$/, '') + sigText(sk), html: toHtml(body) + sigHtml(sk), reply_to: replyTo, ...(atts.length ? { attachments: atts } : {}) }),
+        signal: AbortSignal.timeout(45000),
       });
       const t = await r.text();
       if (!r.ok) throw new Error('Resend ' + r.status + ': ' + t.slice(0, 300));
@@ -127,7 +140,7 @@ Deno.serve(async (req) => {
         return json({ ok: false, reason: 'gmail_not_connected', detail: 'That Gmail sender is not connected.' }, 409);
       }
       const tr = nodemailer.createTransport({ host: 'smtp.gmail.com', port: 465, secure: true, auth: { user: sender.from, pass: GMAIL_BIRUK_PASS }, connectionTimeout: 15000, socketTimeout: 20000 });
-      const info = await tr.sendMail({ from: '"' + sender.name + '" <' + sender.from + '>', to, subject, text: body.replace(/\s+$/, '') + sigText(sk), html: toHtml(body) + sigHtml(sk), replyTo });
+      const info = await tr.sendMail({ from: '"' + sender.name + '" <' + sender.from + '>', to, subject, text: body.replace(/\s+$/, '') + sigText(sk), html: toHtml(body) + sigHtml(sk), replyTo, attachments: atts.map((a) => ({ filename: a.filename, content: a.content, encoding: 'base64' })) });
       providerId = String(info.messageId || '');
     }
     const { error: upErr } = await admin.from('crm_emails').update({ status: 'sent', error: null, provider_id: providerId || null }).eq('id', rowId);

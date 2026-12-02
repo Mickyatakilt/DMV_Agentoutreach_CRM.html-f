@@ -8968,7 +8968,7 @@ function renderInbox(){
     thread='<div class="ib-hd"><b>'+esc(lb2.n)+'</b><span style="font-size:12px;color:var(--text3)">'+esc(lb2.a)+'</span><span style="flex:1"></span>'
       +(sel.unread?'<button class="btn btn-primary btn-sm" style="background:#16a34a;border-color:#16a34a" onclick="ibHandled()">&#10003; Handled</button>':'')+(canReply?'<button class="btn btn-secondary btn-sm" onclick="ibOpenLead()">Open lead</button>':'')+'<button class="btn btn-secondary btn-sm ib-back" onclick="ibBack()">&larr; Back</button></div>'
       +'<div class="ib-msgs" id="ib-msgs">'+sel.rows.map(cvBubble).join('')+'</div>'
-      +(canReply?'<div class="ib-cmp"><textarea id="ib-text" class="form-input" placeholder="Write a reply. Your signature is added automatically."></textarea>'
+      +(canReply?'<div class="ib-cmp"><textarea id="ib-text" class="form-input" placeholder="Write a reply. Your signature is added automatically."></textarea>'+attPicker('inbox')
         +'<div style="display:flex;gap:8px;align-items:center"><span style="font-size:12px;color:var(--text3)">From MEstate &middot; replies to</span><select id="ib-from" class="form-input" style="width:auto">'+(crmMyKey()?'':'<option value="micky"'+(key==='micky'?' selected':'')+'>Mike</option>')+'<option value="biruk"'+((key==='biruk'||crmMyKey())?' selected':'')+'>Biruk</option></select><span style="flex:1"></span><button id="ib-send" class="btn btn-primary" onclick="ibSend()">&#9993;&#65039; Send</button></div><div id="ib-err" style="color:#dc2626;font-size:12.5px;font-weight:600"></div></div>'
         :'<div class="ib-cmp"><div class="em2-sub">This email is not linked to a lead, so it cannot be answered from here. Reply from the inbox it was copied to.</div></div>');
   }
@@ -8976,11 +8976,12 @@ function renderInbox(){
     +(ibErr?'<div style="color:#dc2626;font-weight:700;font-size:13px;margin:6px 0">Could not refresh: '+esc(ibErr)+'</div>':'')
     +'<div class="ib-wrap'+(sel?' ib-open':'')+'"><div class="ib-ls"><div class="ib-tools"><input class="form-input" id="ib-q" placeholder="Search name, address, email" value="'+esc(ibQ)+'" oninput="ibSetQ(this.value)"><div class="ib-chips">'+chips+'</div></div><div class="ib-list">'+list+'</div></div><div class="ib-th">'+thread+'</div></div></div>';
   var m=document.getElementById('ib-msgs'); if(m) m.scrollTop=m.scrollHeight;
+  attRender('inbox');
 }
 function ibSetFilter(f){ ibFilter=f; renderInbox(); }
 function ibSetQ(v){ ibQ=v; var pos=v.length; renderInbox(); var q=document.getElementById('ib-q'); if(q){ q.focus(); q.setSelectionRange(pos,pos); } }
 function ibBack(){ ibSel=''; renderInbox(); }
-function ibOpen(key){ ibSel=key; renderInbox(); }   // opening a conversation does NOT clear the notification; only Handled does
+function ibOpen(key){ if(key!==ibSel) crmAtt.inbox=[]; ibSel=key; renderInbox(); }   // opening a conversation does NOT clear the notification; only Handled does
 async function ibHandled(){
   var g=ibGroups().find(function(x){return x.key===ibSel;}); if(!g) return;
   var ids=g.rows.filter(function(r){return r.direction==='in' && !r.read_at;}).map(function(r){return r.id;});
@@ -9017,9 +9018,9 @@ async function ibSend(){
   ibBusy=true; if(btn){ btn.disabled=true; btn.textContent='Sending\u2026'; }
   try{
     var r=await fetch(CRM_EMAIL_SEND_URL,{method:'POST',headers:{'Content-Type':'application/json','apikey':SUPABASE_KEY,'Authorization':'Bearer '+sbAuthToken()},
-      body:JSON.stringify({record_kind:g.kind,record_id:String(g.id),sender_key:key,to:to,subject:subject,body:txt,client_id:(window.crypto&&crypto.randomUUID)?crypto.randomUUID():('i'+Date.now()+Math.random().toString(16).slice(2))})});
+      body:JSON.stringify({record_kind:g.kind,record_id:String(g.id),sender_key:key,to:to,subject:subject,body:txt,attachments:attPayload('inbox'),client_id:(window.crypto&&crypto.randomUUID)?crypto.randomUUID():('i'+Date.now()+Math.random().toString(16).slice(2))})});
     var j=await r.json().catch(function(){return {};});
-    if(r.ok && j.ok){ await ibLoad(); ibBusy=false; renderInbox(); showToast('Reply sent to '+to,'success'); return; }
+    if(r.ok && j.ok){ crmAtt.inbox=[]; await ibLoad(); ibBusy=false; renderInbox(); showToast('Reply sent to '+to,'success'); return; }
     if(err) err.textContent=(j.detail||j.reason||('Email not sent (error '+r.status+')'))+' \u2014 nothing was sent.';
   }catch(e){ if(err) err.textContent='No answer from the server. Check your connection and try again.'; }
   ibBusy=false; if(btn){ btn.disabled=false; btn.textContent='\u2709\uFE0F Send'; }
@@ -15186,12 +15187,39 @@ function crmEmailSigHTML(key){
     +row('&#128205;',lk(MAP,ADDR,'#222'))+row('&#9993;&#65039;',lk('mailto:'+P.email,P.email,'#1a56c4'))+row('&#127760;',lk(SITE,SITE,'#1a56c4'))
     +'</tbody></table></div>';
 }
+// ---- Attachments (compose window + Inbox reply). Files are read in the browser and sent with the email. Max 10 files / 10 MB. ----
+var crmAtt={compose:[],inbox:[]}, CRM_ATT_MAX=10*1024*1024;
+function attSize(n){ return n>=1048576?(n/1048576).toFixed(1)+' MB':Math.max(1,Math.round(n/1024))+' KB'; }
+function attTotal(w){ return crmAtt[w].reduce(function(n,f){return n+f.size;},0); }
+function attRender(w){
+  var box=document.getElementById('att-list-'+w); if(!box) return;
+  box.innerHTML=crmAtt[w].map(function(f,i){ return '<span style="display:inline-flex;align-items:center;gap:6px;background:#eff6ff;border:1px solid #bfdbfe;border-radius:999px;padding:3px 10px;font-size:12px;margin:2px 4px 2px 0">&#128206; '+esc(f.name)+' <span style="color:#64748b">'+attSize(f.size)+'</span><a href="#" onclick="attRemove(\''+w+'\','+i+');return false" style="color:#dc2626;font-weight:800;text-decoration:none" title="Remove">&times;</a></span>'; }).join('');
+}
+function attRemove(w,i){ crmAtt[w].splice(i,1); attRender(w); }
+function attPick(w,files){
+  var list=Array.prototype.slice.call(files||[]), msg='';
+  list.forEach(function(file){
+    if(crmAtt[w].length>=10){ msg='You can attach up to 10 files.'; return; }
+    if(attTotal(w)+file.size>CRM_ATT_MAX){ msg='Attachments can be 10 MB in total. "'+file.name+'" was not added.'; return; }
+    var rd=new FileReader();
+    rd.onload=function(){ var d=String(rd.result||''); crmAtt[w].push({name:file.name,size:file.size,b64:d.slice(d.indexOf(',')+1)}); attRender(w); };
+    rd.readAsDataURL(file);
+  });
+  var m=document.getElementById('att-msg-'+w); if(m) m.textContent=msg;
+  var inp=document.getElementById('att-in-'+w); if(inp) inp.value='';
+}
+function attPayload(w){ return crmAtt[w].map(function(f){ return {filename:f.name, content:f.b64}; }); }
+function attPicker(w){
+  return '<div style="margin:8px 0 2px"><button type="button" class="btn btn-secondary btn-sm" onclick="document.getElementById(\'att-in-'+w+'\').click()">&#128206; Attach files</button>'
+    +'<input type="file" id="att-in-'+w+'" multiple style="display:none" onchange="attPick(\''+w+'\',this.files)"> <span style="font-size:11.5px;color:var(--text3,#64748b)">up to 10 files, 10 MB total</span>'
+    +'<div id="att-msg-'+w+'" style="color:#dc2626;font-size:12px;font-weight:600"></div><div id="att-list-'+w+'"></div></div>';
+}
 // Biruk's login always sends as Biruk (and only sees Biruk's emails); the owner can pick.
 function crmMyKey(){ var e=((authProfile&&authProfile.email)||'').toLowerCase(); return (!isOwner() && e==='birukmestate@gmail.com')?'biruk':null; }
 function crmEmailOpenCompose(o){
   var key = o.key || signatureKeyFor(o.from); if(crmMyKey()) key = crmMyKey();
   crmEmailCtx = {kind:o.kind, id:o.id, type:o.type||'Emailed'};
-  crmEmailAttemptId = ''; crmEmailBusy = false;
+  crmEmailAttemptId = ''; crmEmailBusy = false; crmAtt.compose=[];
   // The signature is added to the real email automatically, so the message box holds only the text (any old text signature is stripped).
   var body = String(o.body||'');
   var oldSig = buildEmailSignature(o.from); if(oldSig && body.indexOf(oldSig)>-1) body = body.replace(oldSig,'');
@@ -15207,6 +15235,7 @@ function crmEmailOpenCompose(o){
     + '<label class="detail-label">To</label><input id="crm-em-to" class="form-input" type="email" style="width:100%;margin-bottom:8px" value="'+esc(o.to)+'">'
     + '<label class="detail-label">Subject <span style="font-weight:400;color:var(--text3,#64748b)">(optional)</span></label><input id="crm-em-subj" class="form-input" style="width:100%;margin-bottom:8px" value="'+esc(o.subject)+'">'
     + '<label class="detail-label">Message</label><textarea id="crm-em-body" class="form-input" rows="11" spellcheck="true" style="width:100%;resize:vertical;font-size:13px">'+esc(body)+'</textarea>'
+    + attPicker('compose')
     + '<label class="detail-label" style="margin-top:8px;display:block">Signature (added automatically)</label>'
     + '<iframe id="crm-em-sig" style="width:100%;height:300px;border:1px solid var(--border,#e2e8f0);border-radius:8px;background:#fff"></iframe>'
     + '<div id="crm-em-err" style="color:#dc2626;font-size:12.5px;font-weight:600;margin-top:8px;min-height:16px"></div>'
@@ -15234,7 +15263,7 @@ async function crmEmailSend(){
   if(!crmEmailAttemptId) crmEmailAttemptId = (window.crypto&&crypto.randomUUID) ? crypto.randomUUID() : ('c'+Date.now()+Math.random().toString(16).slice(2));
   try{
     var r=await fetch(CRM_EMAIL_SEND_URL,{method:'POST',headers:{'Content-Type':'application/json','apikey':SUPABASE_KEY,'Authorization':'Bearer '+sbAuthToken()},
-      body:JSON.stringify({record_kind:c.kind, record_id:String(c.id), sender_key:key, to:to, subject:subject, body:body, client_id:crmEmailAttemptId})});
+      body:JSON.stringify({record_kind:c.kind, record_id:String(c.id), sender_key:key, to:to, subject:subject, body:body, client_id:crmEmailAttemptId, attachments:attPayload('compose')})});
     var j=await r.json().catch(function(){ return {}; });
     if(r.ok && j.ok){
       var rec=ctx.rec; if(!rec.activityLog) rec.activityLog=[];
