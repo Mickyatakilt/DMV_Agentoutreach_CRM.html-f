@@ -515,7 +515,7 @@
   .em-panel{position:fixed;right:22px;bottom:146px;z-index:366;width:420px;max-width:calc(100vw - 32px);max-height:70vh;background:var(--surface);border:1px solid var(--border);border-radius:16px;box-shadow:0 20px 60px rgba(0,0,0,.3);display:none;flex-direction:column;overflow:hidden;}
   .em-panel.open{display:flex;}
   .em-toast{position:fixed;right:22px;bottom:150px;z-index:365;width:340px;max-width:calc(100vw - 32px);background:#fff;color:#0f172a;border:1px solid #bfdbfe;border-left:5px solid #2563eb;border-radius:12px;padding:12px 14px;box-shadow:0 14px 40px rgba(15,23,42,.35);display:none;}
-  .em-toast.on{display:block;} .em-toast .t{font-weight:800;font-size:14px;} .em-toast .s{font-size:12px;color:#64748b;margin:2px 0 4px;} .em-toast .p{font-size:13px;margin:0 0 8px;max-height:54px;overflow:hidden;} .em-toast .small{font-size:11px;color:#64748b;margin-top:6px;}
+  .em-toast{padding-right:34px;} .em-tx{position:absolute;top:8px;right:8px;width:24px;height:24px;border:none;border-radius:6px;background:#e2e8f0;color:#334155;font-size:13px;cursor:pointer;line-height:1;} .em-toast.on{display:block;} .em-toast .t{font-weight:800;font-size:14px;} .em-toast .s{font-size:12px;color:#64748b;margin:2px 0 4px;} .em-toast .p{font-size:13px;margin:0 0 8px;max-height:54px;overflow:hidden;} .em-toast .small{font-size:11px;color:#64748b;margin-top:6px;}
   .em-toast .a{display:flex;gap:6px;flex-wrap:wrap;} .em-toast .a button{border:none;border-radius:8px;padding:7px 12px;font-weight:700;font-size:12.5px;cursor:pointer;background:#2563eb;color:#fff;} .em-toast .a button.g{background:#e2e8f0;color:#0f172a;} .em-toast .a button.ok{background:#16a34a;color:#fff;}
   .em-head{background:linear-gradient(135deg,#2563eb,#1d4ed8);color:#fff;padding:14px 16px;display:flex;justify-content:space-between;align-items:center;}
   .em-head small{display:block;opacity:.9;font-weight:500;font-size:11px;}
@@ -9033,7 +9033,7 @@ function emMount(){
   if(document.getElementById('em-root')) return;
   var root=document.createElement('div'); root.id='em-root';
   root.innerHTML='<button id="em-fab" class="em-fab" onclick="emToggle()" title="Email replies"><span>&#9993;&#65039;</span><span>Email</span><span id="em-badge" class="em-badge"></span></button>'
-    +'<div id="em-toast" class="em-toast"></div><div id="em-panel" class="em-panel"><div class="em-head"><span><b>&#9993;&#65039; Email replies</b><small>replies to emails sent from the CRM</small></span><button class="em-x" onclick="emToggle(false)">&#10005;</button></div><div id="em-list" class="em-list"></div></div>';
+    +'<div id="em-toast" class="em-toast"></div><div id="em-panel" class="em-panel"><div class="em-head"><span><b>&#9993;&#65039; Email replies</b><small>replies to emails sent from the CRM</small></span><button class="em-x" onclick="emToggle(false);emHide()">&#10005;</button></div><div id="em-list" class="em-list"></div></div>';
   document.body.appendChild(root);
   emLoad(); setInterval(emLoad,30000); setInterval(emPlace,1500);
 }
@@ -9073,14 +9073,17 @@ function emRender(){
       }).join('');
 }
 // Sticky banner: stays on screen (also after a page reload) until each reply is marked Handled.
+var emHidden={};
+function emHide(){ emItems.forEach(function(x){emHidden[x.id]=1;}); emBanner(); }
 function emBanner(){
   var t=document.getElementById('em-toast'); if(!t) return;
-  if(!emItems.length || emOpen || emErr){ t.classList.remove('on'); return; }
-  var r=emItems[0], can=(r.record_kind==='lead'||r.record_kind==='task');
-  t.innerHTML='<div class="t">&#9993;&#65039; New email reply</div><div class="s">'+esc(emLeadLabel(r))+' &middot; '+esc(fmtSmsTime(r.created_at))+'</div>'
+  var vis=emItems.filter(function(x){return !emHidden[x.id];});
+  if(!vis.length || emOpen || emErr){ t.classList.remove('on'); return; }
+  var r=vis[0], can=(r.record_kind==='lead'||r.record_kind==='task');
+  t.innerHTML='<button class="em-tx" onclick="emHide()" title="Close (stays in the Email button until Handled)">&#10005;</button><div class="t">&#9993;&#65039; New email reply</div><div class="s">'+esc(emLeadLabel(r))+' &middot; '+esc(fmtSmsTime(r.created_at))+'</div>'
     +'<div class="p">'+esc(cvTrim(r.preview||r.subject||''))+'</div>'
     +'<div class="a">'+(can?'<button onclick="emOpenLead(\''+r.id+'\')">Open lead</button><button onclick="emReply(\''+r.id+'\')">Reply</button>':'')+'<button class="ok" onclick="emRead(\''+r.id+'\')">&#10003; Handled</button></div>'
-    +'<div class="small">'+(emItems.length>1?('+'+(emItems.length-1)+' more waiting &middot; '):'')+'stays here until you click Handled</div>';
+    +'<div class="small">'+(vis.length>1?('+'+(vis.length-1)+' more waiting &middot; '):'')+'stays in the Email button until you click Handled</div>';
   t.classList.add('on');
 }
 // Reply straight from the notification: opens the send window on that lead, addressed to whoever replied.
