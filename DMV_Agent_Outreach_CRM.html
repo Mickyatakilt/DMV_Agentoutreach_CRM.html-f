@@ -11443,6 +11443,26 @@ function listingChipHTML(l){
   return '';
 }
 var listingDnd = {};
+var listingEmail = {};
+function listingEmailChipHTML(l){
+  if(!l) return '';
+  var box=function(bg,fg,t,sub){ return '<br><div style="font-size:10px;font-weight:700;padding:1px 6px;border-radius:8px;background:'+bg+';color:'+fg+';margin-top:2px;white-space:nowrap;display:inline-block">'+t+'</div>'+(sub?'<div style="font-size:10px;color:#64748b;margin-top:1px">'+sub+'</div>':''); };
+  var fu=(l.activityLog||[]).filter(function(a){ return a&&a.by==='Listing Bot'&&a.type==='Follow-Up'; });
+  if(fu.length) return box('#fef3c7','#92400e','&#128197; Moved to Follow-Up','');
+  var e=listingEmail[l.id]; if(!e) return '';
+  var when=''; try{ when=new Date(e.at).toLocaleString('en-US',{timeZone:'America/New_York',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}); }catch(x){}
+  if(e.n>=2) return box('#dbeafe','#1e40af','&#9993; Bot Email Sent (2nd)',when);
+  return box('#dcfce7','#166534','&#9993; Bot Email Sent',(e.v?'Version '+esc(e.v)+' &middot; ':'')+when);
+}
+// Listing bot emails (sent by the new text-then-email plan): one row per email, tagged with variant A/B (email 1) or F (2-week follow-up)
+async function listingEmailLoad(){
+  try{
+    var rows=await sbFetch('crm_emails?select=record_id,created_at,variant&record_kind=eq.lead&direction=eq.out&status=eq.sent&variant=not.is.null&order=created_at.asc&limit=3000')||[];
+    var m={};
+    rows.forEach(function(r){ var id=+r.record_id; if(!id) return; var x=m[id]||(m[id]={n:0,v:'',at:''}); x.n++; if(x.n===1) x.v=r.variant||''; x.at=r.created_at; });
+    listingEmail=m;
+  }catch(e){}
+}
 function dndBadgeHTML(l){
   return (l && listingDnd[l.id]) ? '<span title="Do Not Disturb is ON in GHL: unsubscribed, never contact" style="font-weight:800;color:#fff;background:#dc2626;border-radius:6px;padding:1px 7px;font-size:11px;margin-right:4px">&#128683; Unsubscribed</span>' : '';
 }
@@ -11453,6 +11473,7 @@ async function listingBootLoad(){
     if(d&&d.ok){ listingDnd={}; (d.lead_ids||[]).forEach(function(i){ listingDnd[i]=true; }); }
     var r=await listingTextCall({action:'recent'});
     if(r&&r.ok){ (r.rows||[]).forEach(function(x){ if(!listingStatus[x.lead_id]) listingStatus[x.lead_id]=x; }); }
+    await listingEmailLoad();
     try{ render(); }catch(e){}
   }catch(e){}
 }
@@ -12227,7 +12248,7 @@ function renderTable(data,start,end){
       <td onclick="openDetail(${l.id})"><div class="phone-cell">${l.phone?`<a href="#" data-phone="${l.phone.split('/')[0].trim()}" data-cid="${l.ghlContactId||''}" onclick="openGHL(this.dataset.phone,this.dataset.cid,event);event.stopPropagation()" style="color:var(--accent);text-decoration:none;font-weight:600" title="${l.ghlContactId?'Open contact in GoHighLevel':'Copy number &amp; open GoHighLevel'}">${esc(l.phone.split('/')[0].trim())} &#8599;</a>${ghlCallBtn(l.ghlContactId)}${listingTextBtn(l)}`:''}</div></td>
       <td onclick="openDetail(${l.id})"><span class="money-val">${formatMoney(l.offer)}</span></td>
       <td onclick="openDetail(${l.id})"><span class="arv-val">${formatMoney(l.arv)}</span></td>
-      <td onclick="openDetail(${l.id})" style="font-size:12px;color:var(--text2)">${dndBadgeHTML(l)}${l.marketingType==='Bot'?'<span style="font-weight:800;color:#0f766e">&#129302; Bot</span>':esc(l.marketingType)||''}${listingChipHTML(l)}</td>
+      <td onclick="openDetail(${l.id})" style="font-size:12px;color:var(--text2)">${dndBadgeHTML(l)}${l.marketingType==='Bot'?'<span style="font-weight:800;color:#0f766e">&#129302; Bot</span>':esc(l.marketingType)||''}${listingChipHTML(l)}${listingEmailChipHTML(l)}</td>
       <td onclick="openDetail(${l.id})">${statusBadge(l.status)}</td>
       <td onclick="openDetail(${l.id})">${leadScoreBadgeHTML(l.score)}</td>
       <td onclick="openDetail(${l.id})" style="white-space:nowrap;font-size:12px;color:var(--text2)">${l.date?esc(l.date):'<span style="color:var(--text4);font-size:11px">&#8212;</span>'}</td>
@@ -13481,7 +13502,7 @@ function renderNationwideTab(){
           <td><div class="phone-cell">${l.phone?'<a href="#" data-phone="'+l.phone.split('/')[0].trim()+'" data-cid="'+(l.ghlContactId||'')+'" onclick="openGHL(this.dataset.phone,this.dataset.cid,event)" style="color:var(--accent);text-decoration:none;font-weight:600" title="'+(l.ghlContactId?'Open contact in GoHighLevel':'Copy number &amp; open GoHighLevel')+'">'+esc(l.phone.split('/')[0].trim())+' &#8599;</a>'+ghlCallBtn(l.ghlContactId):''}</div></td>
           <td><span class="money-val">${formatMoney(l.offer)}</span></td>
           <td><span class="arv-val">${formatMoney(l.arv)}</span></td>
-          <td style="font-size:12px;color:var(--text2)">${dndBadgeHTML(l)}${l.marketingType==='Bot'?'<span style="font-weight:800;color:#0f766e">&#129302; Bot</span>':esc(l.marketingType)||''}${listingChipHTML(l)}</td>
+          <td style="font-size:12px;color:var(--text2)">${dndBadgeHTML(l)}${l.marketingType==='Bot'?'<span style="font-weight:800;color:#0f766e">&#129302; Bot</span>':esc(l.marketingType)||''}${listingChipHTML(l)}${listingEmailChipHTML(l)}</td>
           <td onclick="event.stopPropagation()">${statusBadge(l.status)}${l.status==='Review Complete'?'<button onclick="clearReviewComplete('+l.id+')" title="Clear Review Complete" style="margin-left:4px;background:none;border:none;color:var(--text3);cursor:pointer;font-size:13px;font-weight:700;vertical-align:middle">&#10005;</button>':''}</td>
           <td>${leadScoreBadgeHTML(l.score)}</td>
           <td>${l.followUpDate?followUpChip(l.followUpDate,isBotFu(l)):'<span style="color:var(--text4);font-size:11px">&#8212;</span>'}</td>
