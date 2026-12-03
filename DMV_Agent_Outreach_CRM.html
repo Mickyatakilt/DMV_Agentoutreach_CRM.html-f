@@ -9785,8 +9785,8 @@ function renderOutreach(){
   else if(activeTab==='scheduledsms') renderScheduledSmsTab();
   else if(activeTab==='kpi' && isAdmin()) renderKpiTab();
   else if(activeTab==='hotleads' && canSeeHot()) renderHotLeadsTab();
-  if(!botFuRows.active && !botFuBusy && activeTab!=='botfu' && activeTab!=='botfudone') botFuRefreshCounts();
   else renderNationwideTab();
+  if(!botFuRows.active && !botFuBusy && activeTab!=='botfu' && activeTab!=='botfudone') botFuRefreshCounts();
   ttUpdateReviewBadge();
 }
 
