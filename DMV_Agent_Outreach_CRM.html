@@ -1540,6 +1540,128 @@ async function saveScheduledSms(kind, id){
 
 var schedSmsFilter = 'all';
 function setSchedSmsFilter(f){ schedSmsFilter=f; renderScheduledSmsTab(); }
+// ================= Bot Follow-Ups + Follow-Up Finished tabs (Listing bot first; Mike, Dec 4) =================
+// Data comes from the crm_bot_followups() function. Mike sees everything; everyone else (e.g. Biruk) only leads assigned to them (enforced in the database).
+var botFuRows = {active:null, finished:null}, botFuScope = 'all', botFuChan = 'all', botFuBusy = false;
+async function botFuLoad(view){
+  var r = await smsRpc('crm_bot_followups', {p_view:view});
+  if(r) botFuRows[view] = r;
+  return r;
+}
+function botFuBadges(){
+  var a = botFuRows.active ? botFuRows.active.length : null, f = botFuRows.finished ? botFuRows.finished.length : null;
+  var ea = document.getElementById('bf-badge-a'), ef = document.getElementById('bf-badge-f');
+  if(ea && a!=null) ea.textContent = a;
+  if(ef && f!=null){ ef.textContent = f; ef.style.display = f? '' : 'none'; }
+}
+function botFuBadgeHTML(view){
+  var rows = botFuRows[view]; var n = rows ? rows.length : '';
+  if(view==='finished') return '<span id="bf-badge-f" style="background:#fee2e2;color:#dc2626;border:1px solid #fca5a5;border-radius:10px;padding:1px 7px;font-size:10px;font-weight:700;'+(n?'':'display:none')+'">'+n+'</span>';
+  return '<span id="bf-badge-a" style="background:#ccfbf1;color:#0f766e;border:1px solid #5eead4;border-radius:10px;padding:1px 7px;font-size:10px;font-weight:700">'+n+'</span>';
+}
+async function botFuRefreshCounts(){
+  if(botFuBusy) return; botFuBusy = true;
+  try { await Promise.all([botFuLoad('active'), botFuLoad('finished')]); } finally { botFuBusy = false; }
+  botFuBadges();
+}
+function setBotFuScope(s){ botFuScope = s; renderBotFuTab(activeTab==='botfudone' ? 'finished' : 'active'); }
+function setBotFuChan(c){ botFuChan = c; renderBotFuTab(activeTab==='botfudone' ? 'finished' : 'active'); }
+async function renderBotFuTab(view){
+  var host = document.getElementById('tab-content');
+  if(!host) return;
+  if(!botFuRows[view]) host.innerHTML = '<div style="padding:16px 24px;color:var(--text4)">Loading bot follow-ups&hellip;</div>';
+  var got = await botFuLoad(view);
+  if(!got && !botFuRows[view]){ host.innerHTML = '<div style="padding:16px 24px;color:var(--red)">Could not load bot follow-ups. Refresh and try again.</div>'; return; }
+  botFuBadges();
+  if((view==='finished') !== (activeTab==='botfudone')) return;   // user switched tab while loading
+  var all = botFuRows[view] || [];
+  var rows = all.filter(function(r){
+    if(botFuScope==='dmv' && r.nationwide==='Yes') return false;
+    if(botFuScope==='nw' && r.nationwide!=='Yes') return false;
+    if(botFuChan==='sms' && r.channel==='both') return false;
+    if(botFuChan==='email' && r.channel!=='both') return false;
+    return true;
+  });
+  var nNw = all.filter(function(r){return r.nationwide==='Yes';}).length;
+  function chip(on, label, fn){ return '<button class="btn '+(on?'btn-primary':'btn-secondary')+' btn-sm" onclick="'+fn+'">'+label+'</button>'; }
+  var filters = '<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:12px">'
+    + chip(botFuScope==='all','All ('+all.length+')',"setBotFuScope('all')")
+    + chip(botFuScope==='dmv','DMV ('+(all.length-nNw)+')',"setBotFuScope('dmv')")
+    + chip(botFuScope==='nw','&#127758; Nationwide ('+nNw+')',"setBotFuScope('nw')")
+    + '<span style="width:14px"></span>'
+    + chip(botFuChan==='all','Any channel',"setBotFuChan('all')")
+    + chip(botFuChan==='sms','SMS only',"setBotFuChan('sms')")
+    + chip(botFuChan==='email','SMS + Email',"setBotFuChan('email')")
+    + '</div>';
+  function chanTag(r){
+    return r.channel==='both'
+      ? '<span title="Text first, then two emails" style="font-size:10px;font-weight:800;color:#6d28d9;background:#ede9fe;border:1px solid #c4b5fd;border-radius:10px;padding:1px 7px;white-space:nowrap">&#128172; SMS + &#9993; Email</span>'
+      : '<span style="font-size:10px;font-weight:800;color:#0369a1;background:#e0f2fe;border:1px solid #7dd3fc;border-radius:10px;padding:1px 7px;white-space:nowrap">&#128172; SMS</span>';
+  }
+  var title = view==='finished' ? '&#127937; Bot Follow-Up Finished' : '&#129302; Bot Follow-Ups';
+  var sub = view==='finished'
+    ? 'The bot is done with these leads. You decide what happens next. Nothing leaves this list until you pick a button.'
+    : 'Follow-ups the bots are handling for us. They are kept out of our own Follow-Ups tab. A row drops off when the bot finishes or the lead replies.';
+  var head = '<div style="margin-bottom:10px"><h2 style="font-size:16px;font-weight:700">'+title+'</h2><p style="font-size:12px;color:var(--text3);margin-top:3px">'+sub+' Listing bot for now; the other bots are coming.</p></div>';
+  var body;
+  if(!rows.length){
+    body = '<div class="empty"><div class="empty-icon">'+(view==='finished'?'&#127937;':'&#129302;')+'</div><h3>'+(view==='finished'?'Nothing waiting for your decision':'No bot follow-ups right now')+'</h3></div>';
+  } else {
+    var nowMs = Date.now();
+    body = '<div class="table-container"><div class="table-wrap"><table><thead><tr>'
+      + '<th>Name / Address</th><th>Bot</th><th>Marketing</th><th>'+(view==='finished'?'Finished':'Follow-up date')+'</th><th>Channel</th>'
+      + (view==='finished' ? '<th>Why it finished</th><th>Your call</th>' : '<th>Next step</th><th>Assigned</th>')
+      + '</tr></thead><tbody>'
+      + rows.map(function(r){
+          var due = new Date(r.due_at).getTime(), overdue = view==='active' && due < nowMs;
+          var nm = '<div style="font-weight:700">'+esc(r.address||'&#8212;')+(r.nationwide==='Yes'?' <span title="Nationwide">&#127758;</span>':'')+'</div>'
+                 + '<div style="font-size:11px;color:var(--text3)">'+esc(r.lead_name||'')+(r.phone?' &middot; '+esc(String(r.phone).split('/')[0].trim()):'')+'</div>';
+          var dateCell = view==='finished'
+            ? '<span style="font-size:12px">'+esc(fmtSchedEt(r.updated_at))+'</span>'
+            : '<span style="font-size:12px;font-weight:700;color:'+(overdue?'#dc2626':'var(--text)')+'">'+esc(fmtSchedEt(r.due_at))+(overdue?' &middot; due':'')+'</span>';
+          var cid = esc(r.contact_id);
+          var last;
+          if(view==='finished'){
+            var why = r.status==='handed_off' ? 'Handed off: no reply' : ('Closed'+(r.closed_reason?': '+r.closed_reason:''));
+            var flag = r.needs_human ? '<div style="margin-top:3px"><span style="font-size:10px;font-weight:800;color:#b45309;background:#fef3c7;border:1px solid #fcd34d;border-radius:10px;padding:1px 7px">&#9888; Needs a person: '+esc(r.human_reason)+'</span></div>' : '';
+            var btn = function(act,label,cls){ return '<button class="btn '+cls+' btn-sm" style="margin:1px" onclick="event.stopPropagation();botFuAct(\''+cid+'\',\''+act+'\')">'+label+'</button>'; };
+            last = '<td style="font-size:12px;max-width:260px">'+esc(why)+flag+'</td>'
+              + '<td style="white-space:nowrap" onclick="event.stopPropagation()">'+btn('to_followups','&#128197; To our Follow-Ups','btn-primary')+btn('requeue','&#128260; Re-queue to bot','btn-secondary')+btn('dead','&#128683; Dead','btn-secondary')+btn('delete','&#128465; Delete','btn-danger')+'</td>';
+          } else {
+            last = '<td style="font-size:12px">'+esc(r.next_step||'')+'</td>'
+              + '<td style="font-size:11px">'+(r.assigned_to?'<span style="font-weight:800;color:#6d28d9;background:#ede9fe;border:1px solid #c4b5fd;border-radius:10px;padding:1px 7px">&#128100; '+esc(r.assigned_to)+'</span>':'<span style="color:var(--text4)">&#8212;</span>')+'</td>';
+          }
+          return '<tr onclick="openDetail('+r.lead_id+')" style="cursor:pointer"><td>'+nm+'</td>'
+            + '<td><span style="font-size:9px;font-weight:900;color:#fff;background:#0f766e;border-radius:4px;padding:2px 6px">&#129302; LISTING</span></td>'
+            + '<td style="font-size:12px">'+esc(r.marketing_type||'Bot')+'</td><td>'+dateCell+'</td><td>'+chanTag(r)+'</td>'+last+'</tr>';
+        }).join('')
+      + '</tbody></table></div></div>';
+  }
+  host.innerHTML = '<div class="followup-container">'+head+filters+body+'</div>';
+}
+async function botFuAct(cid, action){
+  var r = (botFuRows.finished||[]).find(function(x){return x.contact_id===cid;});
+  if(!r) return;
+  var label = (r.address||r.lead_name||'this lead');
+  var msg = { delete:'Delete this from the Finished list?\n'+label+'\n(The history stays on the lead.)',
+              to_followups:'Move to OUR Follow-Ups (due today)?\n'+label,
+              requeue:'Give the Listing bot another follow-up in 1 day?\n'+label+'\nThis un-pauses the bot for this agent.',
+              dead:'Mark this lead Pass / not interested?\n'+label }[action];
+  if(!msg || !confirm(msg)) return;
+  var res = await smsRpc('crm_bot_followup_action', {p_contact_id:cid, p_action:action, p_days:1});
+  if(!res || !res.ok){ showToast('Could not do that. Refresh and try again.','error'); return; }
+  // keep the local copy of the lead in step with the database so a later save does not undo it
+  var l = leads.find(function(x){return x.id===r.lead_id;});
+  if(l){
+    var et = new Date().toLocaleDateString('en-CA',{timeZone:'America/New_York'});
+    if(action==='to_followups'){ l.followUpDate = et; l.botFuBot=''; l.botFuDue=''; l.botFuLabel=''; }
+    if(action==='dead'){ l.status='Pass'; l.followUpDate=''; l.botFuBot=''; l.botFuDue=''; l.botFuLabel=''; }
+  }
+  showToast({delete:'Removed from the list',to_followups:'Moved to our Follow-Ups',requeue:'Re-queued to the Listing bot',dead:'Marked Pass'}[action]);
+  await Promise.all([botFuLoad('finished'), botFuLoad('active')]);
+  renderBotFuTab('finished');
+}
+
 async function renderScheduledSmsTab(){
   var host = document.getElementById('tab-content');
   if(host) host.innerHTML = '<div style="padding:16px 24px;color:var(--text4)">Loading scheduled texts&hellip;</div>';
@@ -9642,7 +9764,9 @@ function renderOutreach(){
     <div class="tabs">
       <div class="tab ${activeTab==='leads'?'active':''}" onclick="setTab('leads')">&#128203; DMV Leads</div>
       <div class="tab ${activeTab==='followups'?'active':''}" onclick="setTab('followups')">&#128197; Follow-Ups ${urgentBadge}</div>
-      <div class="tab ${activeTab==='jvleads'?'active':''}" onclick="setTab('jvleads')">&#9989; Tasks <span style="background:#e0f2fe;color:#0369a1;border:1px solid #7dd3fc;border-radius:10px;padding:1px 7px;font-size:10px;font-weight:700">${jvLeads.length}</span></div>
+      <div class="tab ${activeTab==='botfu'?'active':''}" onclick="setTab('botfu')">&#129302; Bot Follow-Ups ${botFuBadgeHTML('active')}</div>
+      <div class="tab ${activeTab==='botfudone'?'active':''}" onclick="setTab('botfudone')">&#127937; Follow-Up Finished ${botFuBadgeHTML('finished')}</div>
+      <div class="tab ${activeTab==='jvleads'?'active':''}" onclick="setTab('jvleads')">&#9989; Tasks<span style="background:#e0f2fe;color:#0369a1;border:1px solid #7dd3fc;border-radius:10px;padding:1px 7px;font-size:10px;font-weight:700">${jvLeads.length}</span></div>
       <div class="tab ${activeTab==='nationwide'?'active':''}" onclick="setTab('nationwide')" style="${activeTab==='nationwide'?'':''}">&#127758; Nationwide <span style="background:#e0f2fe;color:#0369a1;border:1px solid #7dd3fc;border-radius:10px;padding:1px 7px;font-size:10px;font-weight:700">${leads.filter(l=>!l.deleted&&l.nationwide==='Yes').length}</span></div>
       <div class="tab ${activeTab==='sentout'?'active':''}" onclick="setTab('sentout')">&#128231; Sent Out <span style="background:#e0f2fe;color:#0369a1;border:1px solid #7dd3fc;border-radius:10px;padding:1px 7px;font-size:10px;font-weight:700">${leads.filter(l=>!l.deleted&&l.shared).length + jvLeads.filter(l=>!l.deleted&&l.shared).length}</span>${(function(){var n=recipientFUAlertCount();return n>0?' <span title="Recipient follow-ups overdue or due today" style="background:#fee2e2;color:#dc2626;border:1px solid #fca5a5;border-radius:10px;padding:1px 7px;font-size:10px;font-weight:700">&#10071;'+n+'</span>':'';})()}</div>
       <div class="tab ${activeTab==='review'?'active':''}" onclick="setTab('review')">&#128269; Review <span id="tt-review-badge" title="Daily tasks waiting for your review" style="display:none;background:#fef3c7;color:#b45309;border:1px solid #fcd34d;border-radius:10px;padding:1px 7px;font-size:10px;font-weight:700"></span> <span style="background:#fee2e2;color:#dc2626;border:1px solid #fca5a5;border-radius:10px;padding:1px 7px;font-size:10px;font-weight:700">${leads.filter(l=>!l.deleted&&l.needsReview&&(l.d4dStatus==='review_sent'||(!isD4DLead(l)&&!isFbBatchLead(l)))).length + jvLeads.filter(l=>!l.deleted&&l.needsReview).length}</span></div>
@@ -9653,12 +9777,15 @@ function renderOutreach(){
     <div id="tab-content"></div>`;
   if(activeTab==='leads') renderLeadsTab();
   else if(activeTab==='followups') renderFollowUpsTab();
+  else if(activeTab==='botfu') renderBotFuTab('active');
+  else if(activeTab==='botfudone') renderBotFuTab('finished');
   else if(activeTab==='jvleads') renderJVLeadsTab();
   else if(activeTab==='sentout') renderSentOutTab();
   else if(activeTab==='review') renderReviewTab();
   else if(activeTab==='scheduledsms') renderScheduledSmsTab();
   else if(activeTab==='kpi' && isAdmin()) renderKpiTab();
   else if(activeTab==='hotleads' && canSeeHot()) renderHotLeadsTab();
+  if(!botFuRows.active && !botFuBusy && activeTab!=='botfu' && activeTab!=='botfudone') botFuRefreshCounts();
   else renderNationwideTab();
   ttUpdateReviewBadge();
 }
