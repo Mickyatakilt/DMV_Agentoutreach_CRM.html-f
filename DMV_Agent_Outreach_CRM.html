@@ -8898,6 +8898,49 @@ function askOpen(kind,id){
 }
 // =================== Bot handoffs bubble (popup + red count on every tab) ===================
 var hoList=[], hoOpenP=false, hoSeenIds=null, hoToastT=null;
+
+// ================= Waiting on a Human tab (Mike, Dec 5): open bot handoffs, oldest first, colored by how long they have waited =================
+var hwRaw=[], hwMkt='all', hwWho='all';
+function hwVisible(){ return (typeof isAdmin==='function'&&isAdmin()) ? (hwRaw||[]) : (hoList||[]); }
+function hwMarket(h){ var l=h.lead_id?(leads||[]).find(function(x){return +x.id===+h.lead_id;}):null; return (l&&l.nationwide==='Yes')?'nw':'dmv'; }
+function hwBadgeHTML(){ var n=hwVisible().length; return '<span id="hw-badge" style="background:#ffedd5;color:#c2410c;border:1px solid #fb923c;border-radius:10px;padding:1px 7px;font-size:10px;font-weight:700;'+(n?'':'display:none')+'">'+n+'</span>'; }
+function hwBadge(){ var e=document.getElementById('hw-badge'); if(!e) return; var n=hwVisible().length; e.textContent=n; e.style.display=n?'':'none'; }
+function hwAge(h){ var m=Math.max(0,Math.round((Date.now()-new Date(h.created_at).getTime())/60000)); var txt=m<60?(m+' min'):(m<2880?(Math.round(m/6)/10+' hrs'):(Math.round(m/144)/10+' days')); var c=m<60?'green':(m<240?'amber':'red'); return {m:m,txt:txt,c:c}; }
+function hwSet(k,v){ if(k==='m') hwMkt=v; else hwWho=v; renderHwaitTab(); }
+function renderHwaitTab(){
+  var host=document.getElementById('tab-content'); if(!host) return;
+  var all=hwVisible().slice().sort(function(a,b){return new Date(a.created_at)-new Date(b.created_at);});
+  var byM=all.filter(function(h){return hwMkt==='all'||hwMarket(h)===hwMkt;});
+  var who=function(h){return h.assigned_to||'Unassigned';};
+  var rows=byM.filter(function(h){return hwWho==='all'||who(h)===hwWho;});
+  var nDmv=all.filter(function(h){return hwMarket(h)==='dmv';}).length, nNw=all.length-nDmv;
+  var names=[]; byM.forEach(function(h){ if(names.indexOf(who(h))<0) names.push(who(h)); }); names.sort();
+  function chip(on,lb,fn){ return '<button class="btn btn-sm '+(on?'btn-primary':'btn-secondary')+'" onclick="'+fn+'" style="font-weight:700">'+lb+'</button>'; }
+  var oldest=all.length?hwAge(all[0]).txt:'';
+  var redN=all.filter(function(h){return hwAge(h).c==='red';}).length;
+  var head='<div style="border:2px solid #fb923c;background:#fff7ed;border-radius:12px;padding:14px 16px;margin:10px 0 12px">'
+    +'<div style="font-size:18px;font-weight:800;margin-bottom:8px">&#9888; Waiting on a Human: '+all.length+' '+(all.length===1?'person':'people')+'</div>'
+    +'<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:6px"><span style="font-size:11px;font-weight:800;color:#6b7280;width:56px">MARKET</span>'
+      +chip(hwMkt==='all','All ('+all.length+')',"hwSet('m','all')")+chip(hwMkt==='dmv','DMV ('+nDmv+')',"hwSet('m','dmv')")+chip(hwMkt==='nw','&#127758; Nationwide ('+nNw+')',"hwSet('m','nw')")+'</div>'
+    +'<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center"><span style="font-size:11px;font-weight:800;color:#6b7280;width:56px">WHOSE</span>'
+      +chip(hwWho==='all','Everyone ('+byM.length+')',"hwSet('w','all')")+names.map(function(n){return chip(hwWho===n,esc(n)+' ('+byM.filter(function(h){return who(h)===n;}).length+')',"hwSet('w','"+String(n).replace(/'/g,"\\'")+"')");}).join('')+'</div>'
+    +(all.length?'<div style="font-size:13px;margin-top:8px">Oldest has waited <b>'+oldest+'</b>.'+(redN?' <b style="color:#dc2626">'+redN+' over 4 hours.</b>':'')+' Over 4 hours turns red and Mike gets a text.</div>':'')+'</div>'
+    +'<div style="font-size:12px;color:#6b7280;margin:0 0 10px">Oldest first. <b style="color:#16a34a">Green</b> under 1 hour &middot; <b style="color:#d97706">Orange</b> 1 to 4 hours &middot; <b style="color:#dc2626">Red</b> over 4 hours</div>';
+  var col={green:['#22c55e','#dcfce7','#166534'],amber:['#f59e0b','#fef3c7','#92400e'],red:['#ef4444','#fee2e2','#991b1b']};
+  var body=rows.length?rows.map(function(h){
+    var a=hwAge(h), k=col[a.c], when=new Date(h.created_at).toLocaleString([], {month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
+    return '<div style="background:var(--card,#fff);border-radius:12px;padding:12px 14px;margin-bottom:10px;display:flex;gap:12px;align-items:center;flex-wrap:wrap;border-left:8px solid '+k[0]+';box-shadow:0 1px 3px rgba(0,0,0,.08)">'
+      +'<div style="min-width:84px;text-align:center;font-weight:800;border-radius:10px;padding:8px 6px;font-size:13px;background:'+k[1]+';color:'+k[2]+'">'+a.txt+'<br>waiting</div>'
+      +'<div style="flex:1;min-width:220px"><div style="font-weight:800;font-size:15px">'+esc(h.name||'(no name)')+(hwMarket(h)==='nw'?' &#127758;':'')+(h.phone?' <span style="font-weight:600;font-size:12px;color:var(--text3)">&middot; '+esc(h.phone)+'</span>':'')+'</div>'
+      +'<div style="font-size:13px;color:#92400e;margin-top:2px">'+esc(h.reason||'')+'</div>'
+      +'<div style="font-size:12px;color:var(--text3);margin-top:3px">'+esc(who(h))+' &middot; '+esc(when)+'</div>'
+      +(h.transcript?'<details style="margin-top:4px"><summary style="cursor:pointer;font-size:12px;color:var(--accent)">Last texts</summary><div style="white-space:pre-wrap;font-size:12px;margin-top:4px">'+esc(String(h.transcript).slice(-700))+'</div></details>':'')+'</div>'
+      +'<div style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn btn-primary btn-sm" onclick="hoGo('+(h.lead_id||0)+',\''+esc(h.audience||'')+'\')" style="font-weight:700">Open lead</button>'
+      +'<button class="btn btn-sm" onclick="hwDone('+h.id+')" style="font-weight:800;background:#16a34a;color:#fff;border:0">&#10003; Handled</button></div></div>';
+  }).join(''):'<div class="empty"><div class="empty-icon">&#9989;</div><h3>Nobody is waiting on a human</h3></div>';
+  host.innerHTML='<div style="padding:0 4px">'+head+body+'</div>';
+}
+async function hwDone(id){ hwRaw=hwRaw.filter(function(h){return +h.id!==+id;}); renderHwaitTab(); hwBadge(); await hoHandled(id); }
 function hoMount(){
   if(authProfile && authProfile.role==='recipient') return;
   if(document.getElementById('ho-root')) return;
@@ -8949,6 +8992,7 @@ async function hoLoadInner(){
   var raw;
   try{ raw=(await sbFetch('bot_handoffs?select=*&seen_at=is.null&order=created_at.desc&limit=100'))||[]; }catch(e){ return; }
   hoPendingLeadIds=raw.map(function(h){ return +h.lead_id; }).filter(Boolean);   // every waiting handoff, whoever it is assigned to
+  hwRaw=raw; hwBadge(); if(activeTab==='hwait' && activeSection==='outreach' && !(document.activeElement&&/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName))) renderHwaitTab();
   hoList=raw.filter(hoVisible);   // the bubble shows unassigned ones to everyone, assigned ones only to the assignee
   botHandoffs=hoList.slice();
   var ids=hoList.map(function(h){return h.id;});
@@ -9871,6 +9915,7 @@ function renderOutreach(){
       <div class="tab ${activeTab==='followups'?'active':''}" onclick="setTab('followups')">&#128197; Follow-Ups ${urgentBadge}</div>
       <div class="tab ${activeTab==='botfu'?'active':''}" onclick="setTab('botfu')">&#129302; Bot Follow-Ups ${botFuBadgeHTML('active')}</div>
       <div class="tab ${activeTab==='botfudone'?'active':''}" onclick="setTab('botfudone')">&#127937; Follow-Up Finished ${botFuBadgeHTML('finished')}</div>
+      <div class="tab ${activeTab==='hwait'?'active':''}" onclick="setTab('hwait')">&#9203; Waiting on a Human ${hwBadgeHTML()}</div>
       <div class="tab ${activeTab==='jvleads'?'active':''}" onclick="setTab('jvleads')">&#9989; Tasks<span style="background:#e0f2fe;color:#0369a1;border:1px solid #7dd3fc;border-radius:10px;padding:1px 7px;font-size:10px;font-weight:700">${jvLeads.length}</span></div>
       <div class="tab ${activeTab==='nationwide'?'active':''}" onclick="setTab('nationwide')" style="${activeTab==='nationwide'?'':''}">&#127758; Nationwide <span style="background:#e0f2fe;color:#0369a1;border:1px solid #7dd3fc;border-radius:10px;padding:1px 7px;font-size:10px;font-weight:700">${leads.filter(l=>!l.deleted&&l.nationwide==='Yes').length}</span></div>
       <div class="tab ${activeTab==='sentout'?'active':''}" onclick="setTab('sentout')">&#128231; Sent Out <span style="background:#e0f2fe;color:#0369a1;border:1px solid #7dd3fc;border-radius:10px;padding:1px 7px;font-size:10px;font-weight:700">${leads.filter(l=>!l.deleted&&l.shared).length + jvLeads.filter(l=>!l.deleted&&l.shared).length}</span>${(function(){var n=recipientFUAlertCount();return n>0?' <span title="Recipient follow-ups overdue or due today" style="background:#fee2e2;color:#dc2626;border:1px solid #fca5a5;border-radius:10px;padding:1px 7px;font-size:10px;font-weight:700">&#10071;'+n+'</span>':'';})()}</div>
@@ -9884,6 +9929,7 @@ function renderOutreach(){
   else if(activeTab==='followups') renderFollowUpsTab();
   else if(activeTab==='botfu') renderBotFuTab('active');
   else if(activeTab==='botfudone') renderBotFuTab('finished');
+  else if(activeTab==='hwait') renderHwaitTab();
   else if(activeTab==='jvleads') renderJVLeadsTab();
   else if(activeTab==='sentout') renderSentOutTab();
   else if(activeTab==='review') renderReviewTab();
