@@ -1662,6 +1662,75 @@ async function botFuAct(cid, action){
   renderBotFuTab('finished');
 }
 
+// ================= OUR finished follow-ups (Mark finished -> Follow-Ups Done tab -> Delete) (Mike, Dec 4) =================
+var fuDoneScope = 'all';
+function fuDoneLeads(){
+  return leads.filter(function(l){ return !l.deleted && l.fuFinishedAt && (!fuAssignee || l.assignedTo===fuAssignee); })
+              .sort(function(a,b){ return a.fuFinishedAt < b.fuFinishedAt ? 1 : -1; });
+}
+function saveFuLead(l){ localStorage.setItem('crm_leads', JSON.stringify(leads)); saveLeadToSupabase(l); }
+function finishFollowUp(id){
+  var l = leads.find(function(x){return x.id===id;});
+  if(!l || !l.followUpDate) return;
+  if(!confirm('Mark this follow-up as finished?\n'+(l.address||l.name||'')+'\nIt moves to the Follow-Ups Done tab.')) return;
+  l.fuFinishedDate = l.followUpDate;
+  l.fuFinishedAt = new Date().toISOString();
+  l.fuFinishedBy = (currentUser&&currentUser.name)||'';
+  l.followUpDate = '';
+  if(!l.activityLog) l.activityLog = [];
+  l.activityLog.push({type:'Follow-Up', by:l.fuFinishedBy, at:l.fuFinishedAt, note:'Follow-up finished (was due '+l.fuFinishedDate+').'});
+  saveFuLead(l);
+  showToast('Follow-up finished');
+  if(modalLead && modalLead.id===id){ modalLead = l; try{ closeModal(); }catch(e){} }
+  render();
+}
+function reopenFollowUp(id){
+  var l = leads.find(function(x){return x.id===id;});
+  if(!l) return;
+  l.followUpDate = new Date().toLocaleDateString('en-CA',{timeZone:'America/New_York'});
+  l.fuFinishedAt=''; l.fuFinishedDate=''; l.fuFinishedBy='';
+  if(!l.activityLog) l.activityLog = [];
+  l.activityLog.push({type:'Follow-Up', by:(currentUser&&currentUser.name)||'', at:new Date().toISOString(), note:'Finished follow-up put back into Follow-Ups (due today).'});
+  saveFuLead(l);
+  showToast('Put back into Follow-Ups');
+  render();
+}
+function deleteFinishedFollowUp(id){
+  var l = leads.find(function(x){return x.id===id;});
+  if(!l) return;
+  if(!confirm('Delete this finished follow-up?\n'+(l.address||l.name||'')+'\nThe lead stays in the CRM; it just leaves this list.')) return;
+  l.fuFinishedAt=''; l.fuFinishedDate=''; l.fuFinishedBy='';
+  saveFuLead(l);
+  showToast('Removed from Follow-Ups Done');
+  render();
+}
+function setFuDoneScope(s){ fuDoneScope = s; renderFuDoneTab(); }
+function renderFuDoneTab(){
+  var host = document.getElementById('tab-content'); if(!host) return;
+  var all = fuDoneLeads();
+  var nNw = all.filter(function(l){return l.nationwide==='Yes';}).length;
+  var rows = all.filter(function(l){ return fuDoneScope==='all' || (fuDoneScope==='nw' ? l.nationwide==='Yes' : l.nationwide!=='Yes'); });
+  function chip(on,label,fn){ return '<button class="btn '+(on?'btn-primary':'btn-secondary')+' btn-sm" onclick="'+fn+'">'+label+'</button>'; }
+  var top = '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;flex-wrap:wrap;gap:8px"><div>'
+    + '<h2 style="font-size:16px;font-weight:700">&#9989; Follow-Ups Done</h2>'
+    + '<p style="font-size:12px;color:var(--text3);margin-top:3px">Follow-ups we marked finished. Delete them here once you are fully done with them.</p></div>'
+    + '<div style="display:flex;align-items:center;gap:8px"><label style="font-size:12px;font-weight:700;color:var(--text3)">Assigned to</label><select onchange="setFuAssignee(this.value);renderFuDoneTab()" class="form-input" style="width:auto;padding:5px 8px;font-size:12px"><option value="">Everyone</option>'
+    + ASSIGNEES.map(function(n){return '<option value="'+n+'"'+(fuAssignee===n?' selected':'')+'>'+n+'</option>';}).join('')+'</select></div></div>'
+    + '<div style="display:flex;gap:6px;margin-bottom:12px">'+chip(fuDoneScope==='all','All ('+all.length+')',"setFuDoneScope('all')")+chip(fuDoneScope==='dmv','DMV ('+(all.length-nNw)+')',"setFuDoneScope('dmv')")+chip(fuDoneScope==='nw','&#127758; Nationwide ('+nNw+')',"setFuDoneScope('nw')")+'</div>';
+  var body = !rows.length
+    ? '<div class="empty"><div class="empty-icon">&#9989;</div><h3>No finished follow-ups</h3><p style="color:var(--text3);font-size:12px">Use &#10004; Mark finished on a follow-up and it lands here.</p></div>'
+    : '<div class="table-container"><div class="table-wrap"><table><thead><tr><th>Name / Address</th><th>Was due</th><th>Finished</th><th>By</th><th>Assigned</th><th></th></tr></thead><tbody>'
+      + rows.map(function(l){
+          return '<tr onclick="openDetail('+l.id+')" style="cursor:pointer"><td><div style="font-weight:700">'+esc(l.address||'&#8212;')+(l.nationwide==='Yes'?' <span title="Nationwide">&#127758;</span>':'')+'</div>'
+            + '<div style="font-size:11px;color:var(--text3)">'+esc(l.name||'')+(l.phone?' &middot; '+esc(String(l.phone).split('/')[0].trim()):'')+'</div></td>'
+            + '<td style="font-size:12px">'+esc(l.fuFinishedDate||'')+'</td><td style="font-size:12px">'+esc(fmtSchedEt(l.fuFinishedAt))+'</td><td style="font-size:12px">'+esc(l.fuFinishedBy||'')+'</td>'
+            + '<td style="font-size:11px">'+(l.assignedTo?'<span style="font-weight:800;color:#6d28d9;background:#ede9fe;border:1px solid #c4b5fd;border-radius:10px;padding:1px 7px">&#128100; '+esc(l.assignedTo)+'</span>':'<span style="color:var(--text4)">&#8212;</span>')+'</td>'
+            + '<td style="white-space:nowrap" onclick="event.stopPropagation()"><button class="btn btn-secondary btn-sm" onclick="reopenFollowUp('+l.id+')">&#128260; Put back</button> <button class="btn btn-danger btn-sm" onclick="deleteFinishedFollowUp('+l.id+')">&#128465; Delete</button></td></tr>';
+        }).join('')
+      + '</tbody></table></div></div>';
+  host.innerHTML = '<div class="followup-container">'+top+body+'</div>';
+}
+
 async function renderScheduledSmsTab(){
   var host = document.getElementById('tab-content');
   if(host) host.innerHTML = '<div style="padding:16px 24px;color:var(--text4)">Loading scheduled texts&hellip;</div>';
@@ -1929,6 +1998,7 @@ function toRow(l) {
     contact_email: l.contactEmail||'',
     lead_source: l.leadSource||'', web_link: l.webLink||'',
     follow_up_date: l.followUpDate||'', nationwide: l.nationwide||'',
+    fu_finished_at: l.fuFinishedAt||'', fu_finished_date: l.fuFinishedDate||'', fu_finished_by: l.fuFinishedBy||'',
     needs_review: l.needsReview||false,
     updated_by: l.updatedBy||'', updated_at: l.updatedAt||'',
     reached_by: l.reachedBy||'',
@@ -1959,6 +2029,7 @@ function fromRow(r) {
     contactEmail: r.contact_email||'',
     leadSource: r.lead_source, webLink: r.web_link,
     followUpDate: r.follow_up_date, nationwide: r.nationwide||'',
+    fuFinishedAt: r.fu_finished_at||'', fuFinishedDate: r.fu_finished_date||'', fuFinishedBy: r.fu_finished_by||'',
     needsReview: r.needs_review||false,
     updatedBy: r.updated_by, updatedAt: r.updated_at,
     reachedBy: r.reached_by||'',
@@ -9764,6 +9835,7 @@ function renderOutreach(){
     <div class="tabs">
       <div class="tab ${activeTab==='leads'?'active':''}" onclick="setTab('leads')">&#128203; DMV Leads</div>
       <div class="tab ${activeTab==='followups'?'active':''}" onclick="setTab('followups')">&#128197; Follow-Ups ${urgentBadge}</div>
+      <div class="tab ${activeTab==='fudone'?'active':''}" onclick="setTab('fudone')">&#9989; Follow-Ups Done <span style="background:#dcfce7;color:#166534;border:1px solid #86efac;border-radius:10px;padding:1px 7px;font-size:10px;font-weight:700">${leads.filter(l=>!l.deleted&&l.fuFinishedAt).length}</span></div>
       <div class="tab ${activeTab==='botfu'?'active':''}" onclick="setTab('botfu')">&#129302; Bot Follow-Ups ${botFuBadgeHTML('active')}</div>
       <div class="tab ${activeTab==='botfudone'?'active':''}" onclick="setTab('botfudone')">&#127937; Follow-Up Finished ${botFuBadgeHTML('finished')}</div>
       <div class="tab ${activeTab==='jvleads'?'active':''}" onclick="setTab('jvleads')">&#9989; Tasks<span style="background:#e0f2fe;color:#0369a1;border:1px solid #7dd3fc;border-radius:10px;padding:1px 7px;font-size:10px;font-weight:700">${jvLeads.length}</span></div>
@@ -9777,6 +9849,7 @@ function renderOutreach(){
     <div id="tab-content"></div>`;
   if(activeTab==='leads') renderLeadsTab();
   else if(activeTab==='followups') renderFollowUpsTab();
+  else if(activeTab==='fudone') renderFuDoneTab();
   else if(activeTab==='botfu') renderBotFuTab('active');
   else if(activeTab==='botfudone') renderBotFuTab('finished');
   else if(activeTab==='jvleads') renderJVLeadsTab();
@@ -12752,6 +12825,7 @@ function buildFollowUpQueueHTML(nationwideOnly){
       + '</div>'
       + '<div class="followup-item-meta">'+badge+'<span>'+esc(l.name||'')+'</span>'+(l.phone?'<a href="#" data-phone="'+l.phone.split('/')[0].trim()+'" data-cid="'+(l.ghlContactId||'')+'" onclick="openGHL(this.dataset.phone,this.dataset.cid,event)" style="color:var(--accent);text-decoration:none" title="'+(l.ghlContactId?'Open contact in GoHighLevel':'Copy number &amp; open GoHighLevel')+'">'+esc(l.phone.split('/')[0].trim())+' &#8599;</a>':'')+'</div>'
       + '<div class="followup-item-date">'+l.followUpDate+' &middot; '+lbl+'</div>'
+      + (x.isTask?'':'<div style="margin-top:5px" onclick="event.stopPropagation()"><button class="btn btn-secondary btn-sm" style="font-size:11px;padding:2px 8px" onclick="finishFollowUp('+l.id+')">&#10004; Mark finished</button></div>')
       + (l.notes?'<div style="font-size:11px;color:var(--text3);margin-top:2px">'+esc((l.notes||'').substring(0,80))+(l.notes&&l.notes.length>80?'&#8230;':'')+'</div>':'')
       + '</div>';
   }
@@ -13010,7 +13084,7 @@ function renderDetailModal(){
               <div class="detail-item"><span class="detail-label">Sqft</span><span class="detail-val">${esc(l.sqft||'')||'&#8212;'}</span></div>
               <div class="detail-item"><span class="detail-label">Marketing</span><span class="detail-val">${esc(l.marketingType)||''}</span></div>
               <div class="detail-item"><span class="detail-label">Entry Date</span><span class="detail-val">${l.date||''}</span></div>
-              <div class="detail-item"><span class="detail-label">Follow-Up</span><span class="detail-val">${l.followUpDate?followUpChip(l.followUpDate,isBotFu(l))+' <a href="'+buildGCalUrl(l.followUpDate,'Follow up: '+(l.address||'Lead'),'Lead follow-up reminder for '+(l.address||''))+'" target="_blank" class="detail-link" style="font-size:11px">&#128197; Add to Calendar</a>':''}</span></div>
+              <div class="detail-item"><span class="detail-label">Follow-Up</span><span class="detail-val">${l.followUpDate?followUpChip(l.followUpDate,isBotFu(l))+' <a href="'+buildGCalUrl(l.followUpDate,'Follow up: '+(l.address||'Lead'),'Lead follow-up reminder for '+(l.address||''))+'" target="_blank" class="detail-link" style="font-size:11px">&#128197; Add to Calendar</a>'+(isBotFu(l)?'':' <button class="btn btn-secondary btn-sm" style="font-size:11px;padding:2px 8px" onclick="finishFollowUp('+l.id+')">&#10004; Mark finished</button>'):''}</span></div>
             </div>
           </div>
           ${phoneLadderHTML(l)}
