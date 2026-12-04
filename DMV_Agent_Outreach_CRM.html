@@ -1566,6 +1566,82 @@ async function botFuRefreshCounts(){
 }
 function setBotFuScope(s){ botFuScope = s; renderBotFuTab(activeTab==='botfudone' ? 'finished' : 'active'); }
 function setBotFuChan(c){ botFuChan = c; renderBotFuTab(activeTab==='botfudone' ? 'finished' : 'active'); }
+// ---- email status for the Finished tab (agents who never replied and never got an email) ----
+var botFuEmails = {};   // lead_id -> {out:bool, inb:bool}
+async function botFuLoadEmails(rows){
+  var ids = []; rows.forEach(function(r){ if(r.lead_id && ids.indexOf(r.lead_id)<0) ids.push(r.lead_id); });
+  if(!ids.length) return;
+  try {
+    var em = await sbFetch('crm_emails?select=record_id,direction,status&record_kind=eq.lead&record_id=in.('+ids.join(',')+')') || [];
+    ids.forEach(function(i){ botFuEmails[i] = {out:false, inb:false}; });
+    em.forEach(function(e){ var k = +e.record_id; if(!botFuEmails[k]) botFuEmails[k] = {out:false, inb:false}; if(e.direction==='out' && e.status==='sent') botFuEmails[k].out = true; if(e.direction==='in') botFuEmails[k].inb = true; });
+  } catch(e){}
+}
+var BOTFU_EMAIL_RE = /^[^\s@<>",;]+@[^\s@<>",;]+\.[^\s@<>",;]{2,}$/;
+function botFuEmailState(r){
+  if(r.status!=='handed_off' || r.kind!=='noreply') return '';           // only agents who never answered at all
+  if(/dnd/i.test(r.closed_reason||'')) return '';                         // opted out of texts: skip
+  var l = leads.find(function(x){return x.id===r.lead_id;});
+  var em = botFuEmails[r.lead_id] || {out:false, inb:false};
+  if(em.out) return 'sent';
+  if(em.inb) return '';
+  if(!l || /^(pass|dead)$/i.test(String(l.status||'').trim())) return '';
+  if(!BOTFU_EMAIL_RE.test(String(l.contactEmail||'').trim())) return 'noemail';
+  return 'eligible';
+}
+function botFuEmailTag(r){
+  var st = botFuEmailState(r);
+  var m = { eligible:['#b45309','#fef3c7','#fcd34d','&#9993; No email sent yet'],
+            sent:['#166534','#dcfce7','#86efac','&#9993; Email sent'],
+            noemail:['#4b5563','#f3f4f6','#d1d5db','&#9993; No email on file'] }[st];
+  return m ? '<div style="margin-top:3px"><span style="font-size:10px;font-weight:800;color:'+m[0]+';background:'+m[1]+';border:1px solid '+m[2]+';border-radius:10px;padding:1px 7px">'+m[3]+'</span></div>' : '';
+}
+function botFuEmailBody(variant, addr){
+  return variant==='A'
+    ? "Hello, I'm reaching out regarding your listing "+addr+". Is it still available?\n\nI'd also like to get a better understanding of what the seller's flexibility is on price and whether they would be open to reviewing offers below asking."
+    : "Hello, is your listing "+addr+" still available?\n\nWe are interested but we would come in below asking. Is the seller motivated in selling?";
+}
+async function botFuSendEmails(){
+  var todo = (botFuRows.finished||[]).filter(function(r){return botFuEmailState(r)==='eligible';});
+  if(!todo.length){ showToast('Nobody left to email','warning'); return; }
+  var parts = new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',hour:'numeric',minute:'numeric',hour12:false}).formatToParts(new Date());
+  var wd = new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',weekday:'short'}).format(new Date());
+  var mins = (Number(parts.find(function(x){return x.type==='hour';}).value)%24)*60 + Number(parts.find(function(x){return x.type==='minute';}).value);
+  var inWin = wd!=='Sun' && mins>=540 && mins<1080;
+  var list = todo.slice(0,12).map(function(r){ var l=leads.find(function(x){return x.id===r.lead_id;}); return '• '+(r.address||r.lead_name||'')+'  →  '+l.contactEmail; }).join('\n');
+  if(!confirm('Send the bot’s first email to these '+todo.length+' agents who never replied?\n\n'+list+(todo.length>12?'\n…and '+(todo.length-12)+' more':'')+'\n\nSigned as Biruk on his leads, otherwise as Mike. Subject = the address.'+(inWin?'':'\n\nNOTE: it is outside the normal email hours (Mon–Sat 9am–6pm ET).'))) return;
+  var ok=0, bad=[];
+  for(var i=0;i<todo.length;i++){
+    var r = todo[i], l = leads.find(function(x){return x.id===r.lead_id;});
+    var addr = String(l.address||r.address||'').trim(), variant = Math.random()<0.5?'A':'B', key = (r.assigned_to==='Biruk')?'biruk':'micky';
+    try {
+      var resp = await fetch(CRM_EMAIL_SEND_URL,{method:'POST',headers:{'Content-Type':'application/json','apikey':SUPABASE_KEY,'Authorization':'Bearer '+sbAuthToken()},
+        body:JSON.stringify({record_kind:'lead', record_id:String(l.id), sender_key:key, to:String(l.contactEmail).trim(), subject:addr, body:botFuEmailBody(variant,addr), client_id:'fin1-'+r.contact_id})});
+      var j = await resp.json().catch(function(){return {};});
+      if(resp.ok && j.ok){
+        ok++; botFuEmails[l.id] = {out:true, inb:false};
+        if(!l.activityLog) l.activityLog=[];
+        l.activityLog.push({type:'Email Sent', by:(currentUser&&currentUser.name)||'', at:new Date().toISOString(), note:'Bot Follow-Up Finished: first email sent (version '+variant+', signed as '+(key==='biruk'?'Biruk':'Mike')+') because the agent never replied.'});
+        saveLeadToSupabase(l);
+      } else bad.push((addr||l.id)+': '+(j.reason||j.detail||('HTTP '+resp.status)));
+    } catch(e){ bad.push((addr||l.id)+': '+e.message); }
+  }
+  localStorage.setItem('crm_leads', JSON.stringify(leads));
+  showToast(ok+' email'+(ok===1?'':'s')+' sent'+(bad.length?', '+bad.length+' failed':''), bad.length?'warning':'success');
+  if(bad.length) alert('These did not send:\n\n'+bad.join('\n'));
+  renderBotFuTab('finished');
+}
+function botFuDeleteLead(r){
+  var l = leads.find(function(x){return x.id===r.lead_id;});
+  if(!l) return;
+  if(!confirm('Delete this LEAD?\n'+(l.address||l.name||'')+'\n\nIt goes to Trash (you can restore it from there) and leaves the CRM lists.')) return;
+  l.deleted = true; l.deletedAt = new Date().toISOString();
+  save(); saveLeadToSupabase(l);
+  showToast('Lead deleted','warning',function(){ l.deleted=false; l.deletedAt=''; save(); saveLeadToSupabase(l); botFuLoad('finished').then(function(){ if(activeTab==='botfudone') renderBotFuTab('finished'); }); showToast('Restored','success'); });
+  botFuRows.finished = (botFuRows.finished||[]).filter(function(x){return x.lead_id!==r.lead_id;});
+  botFuRows.active = (botFuRows.active||[]).filter(function(x){return x.lead_id!==r.lead_id;});
+  render();
+}
 async function renderBotFuTab(view){
   var host = document.getElementById('tab-content');
   if(!host) return;
@@ -1575,6 +1651,7 @@ async function renderBotFuTab(view){
   botFuBadges();
   if((view==='finished') !== (activeTab==='botfudone')) return;   // user switched tab while loading
   var all = botFuRows[view] || [];
+  if(view==='finished'){ await botFuLoadEmails(all); if(activeTab!=='botfudone') return; }
   var rows = all.filter(function(r){
     if(botFuScope==='dmv' && r.nationwide==='Yes') return false;
     if(botFuScope==='nw' && r.nationwide!=='Yes') return false;
@@ -1625,8 +1702,8 @@ async function renderBotFuTab(view){
             var why = r.status==='handed_off' ? 'Handed off: no reply' : ('Closed'+(r.closed_reason?': '+r.closed_reason:''));
             var flag = r.needs_human ? '<div style="margin-top:3px"><span style="font-size:10px;font-weight:800;color:#b45309;background:#fef3c7;border:1px solid #fcd34d;border-radius:10px;padding:1px 7px">&#9888; Needs a person: '+esc(r.human_reason)+'</span></div>' : '';
             var btn = function(act,label,cls){ return '<button class="btn '+cls+' btn-sm" style="margin:1px" onclick="event.stopPropagation();botFuAct(\''+cid+'\',\''+act+'\')">'+label+'</button>'; };
-            last = '<td style="font-size:12px;max-width:260px">'+esc(why)+flag+'</td>'
-              + '<td style="white-space:nowrap" onclick="event.stopPropagation()">'+btn('to_followups','&#128197; To our Follow-Ups','btn-primary')+btn('requeue','&#128260; Re-queue to bot','btn-secondary')+btn('dead','&#128683; Dead','btn-secondary')+btn('delete','&#128465; Delete','btn-danger')+'</td>';
+            last = '<td style="font-size:12px;max-width:260px">'+esc(why)+flag+botFuEmailTag(r)+'</td>'
+              + '<td style="white-space:nowrap" onclick="event.stopPropagation()">'+btn('to_followups','&#10004; Handled','btn-primary')+btn('requeue','&#128260; Re-queue to bot','btn-secondary')+btn('dead','&#128683; Dead','btn-secondary')+btn('delete','&#128465; Delete lead','btn-danger')+'</td>';
           } else {
             last = '<td style="font-size:12px">'+esc(r.next_step||'')+'</td>'
               + '<td style="font-size:11px">'+(r.assigned_to?'<span style="font-weight:800;color:#6d28d9;background:#ede9fe;border:1px solid #c4b5fd;border-radius:10px;padding:1px 7px">&#128100; '+esc(r.assigned_to)+'</span>':'<span style="color:var(--text4)">&#8212;</span>')+'</td>';
@@ -1637,16 +1714,19 @@ async function renderBotFuTab(view){
         }).join('')
       + '</tbody></table></div></div>';
   }
-  host.innerHTML = '<div class="followup-container">'+head+filters+body+'</div>';
+  var elig = view==='finished' ? (botFuRows.finished||[]).filter(function(r){return botFuEmailState(r)==='eligible';}).length : 0;
+  var banner = elig ? '<div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;background:#fef3c7;border:1px solid #fcd34d;border-radius:8px;padding:10px 14px;margin-bottom:12px"><span style="font-size:13px;font-weight:600;color:#92400e">&#9993; '+elig+' agent'+(elig===1?'':'s')+' never replied to the bot and never got an email.</span><button class="btn btn-primary btn-sm" onclick="botFuSendEmails()">Send the first email to '+elig+'</button></div>' : '';
+  host.innerHTML = '<div class="followup-container">'+head+banner+filters+body+'</div>';
 }
 async function botFuAct(cid, action){
   var r = (botFuRows.finished||[]).find(function(x){return x.contact_id===cid;});
   if(!r) return;
   var label = (r.address||r.lead_name||'this lead');
   var msg = { delete:'Delete this from the Finished list?\n'+label+'\n(The history stays on the lead.)',
-              to_followups:'Move to OUR Follow-Ups (due today)?\n'+label,
+              to_followups:'Mark as HANDLED? It moves to OUR Follow-Ups (due today) and leaves the bot lists.\n'+label,
               requeue:'Give the Listing bot another follow-up in 1 day?\n'+label+'\nThis un-pauses the bot for this agent.',
               dead:'Mark this lead Pass / not interested?\n'+label }[action];
+  if(action==='delete'){ botFuDeleteLead(r); return; }
   if(!msg || !confirm(msg)) return;
   var res = await smsRpc('crm_bot_followup_action', {p_contact_id:cid, p_action:action, p_days:1});
   if(!res || !res.ok){ showToast('Could not do that. Refresh and try again.','error'); return; }
@@ -1657,7 +1737,7 @@ async function botFuAct(cid, action){
     if(action==='to_followups'){ l.followUpDate = et; l.botFuBot=''; l.botFuDue=''; l.botFuLabel=''; }
     if(action==='dead'){ l.status='Pass'; l.followUpDate=''; l.botFuBot=''; l.botFuDue=''; l.botFuLabel=''; }
   }
-  showToast({delete:'Removed from the list',to_followups:'Moved to our Follow-Ups',requeue:'Re-queued to the Listing bot',dead:'Marked Pass'}[action]);
+  showToast({delete:'Removed from the list',to_followups:'Handled: moved to our Follow-Ups',requeue:'Re-queued to the Listing bot',dead:'Marked Pass'}[action]);
   await Promise.all([botFuLoad('finished'), botFuLoad('active')]);
   renderBotFuTab('finished');
 }
