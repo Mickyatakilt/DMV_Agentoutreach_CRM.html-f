@@ -1542,10 +1542,14 @@ var schedSmsFilter = 'all';
 function setSchedSmsFilter(f){ schedSmsFilter=f; renderScheduledSmsTab(); }
 // ================= Bot Follow-Ups + Follow-Up Finished tabs (Listing bot first; Mike, Dec 4) =================
 // Data comes from the crm_bot_followups() function. Mike sees everything; everyone else (e.g. Biruk) only leads assigned to them (enforced in the database).
-var botFuRows = {active:null, finished:null}, botFuScope = 'all', botFuChan = 'all', botFuBusy = false;
+var botFuRows = {active:null, finished:null}, botFuScope = 'all', botFuChan = 'all', botFuWho = 'all', botFuBusy = false;
+function setBotFuWho(w){ botFuWho = w; renderBotFuTab(activeTab==='botfudone' ? 'finished' : 'active'); }
 async function botFuLoad(view){
-  var r = await smsRpc('crm_bot_followups', {p_view:view});
-  if(r) botFuRows[view] = r;
+  var r = await smsRpc('crm_bot_followups_v2', {p_view:view});
+  if(r){
+    r.forEach(function(x){ x.lead_id = x.record_kind==='lead' ? x.record_id : null; x.task_id = x.record_kind==='task' ? x.record_id : null; x.key = x.source+'|'+x.contact_id; });
+    botFuRows[view] = r;
+  }
   return r;
 }
 function botFuBadges(){
@@ -1579,7 +1583,7 @@ async function botFuLoadEmails(rows){
 }
 var BOTFU_EMAIL_RE = /^[^\s@<>",;]+@[^\s@<>",;]+\.[^\s@<>",;]{2,}$/;
 function botFuEmailState(r){
-  if(r.status!=='handed_off' || r.kind!=='noreply') return '';           // only agents who never answered at all
+  if(r.source!=='listing' || r.status!=='handed_off' || r.kind!=='noreply') return '';           // only agents who never answered at all
   if(/dnd/i.test(r.closed_reason||'')) return '';                         // opted out of texts: skip
   var l = leads.find(function(x){return x.id===r.lead_id;});
   var em = botFuEmails[r.lead_id] || {out:false, inb:false};
@@ -1631,15 +1635,32 @@ async function botFuSendEmails(){
   if(bad.length) alert('These did not send:\n\n'+bad.join('\n'));
   renderBotFuTab('finished');
 }
-function botFuDeleteLead(r){
-  var l = leads.find(function(x){return x.id===r.lead_id;});
-  if(!l) return;
-  if(!confirm('Delete this LEAD?\n'+(l.address||l.name||'')+'\n\nIt goes to Trash (you can restore it from there) and leaves the CRM lists.')) return;
+function botFuOpenFn(r){
+  if(r.task_id) return 'openJVDetail('+r.task_id+')';
+  if(r.lead_id) return 'openDetail('+r.lead_id+')';
+  return '';
+}
+async function botFuDeleteLead(r){
+  var isTask = !!r.task_id, l = isTask ? jvLeads.find(function(x){return x.id===r.task_id;}) : leads.find(function(x){return x.id===r.lead_id;});
+  var what = isTask ? 'TASK' : (l ? 'LEAD' : '');
+  if(!l){
+    if(!confirm('Remove this from the Finished list?\n'+(r.address||r.lead_name||r.phone||'')+'\n(It is not linked to a CRM lead or task, so nothing else is deleted.)')) return;
+    var rr = await smsRpc('crm_bot_followup_action_v2', {p_source:r.source, p_contact_id:r.contact_id, p_action:'remove', p_days:1});
+    if(!rr || !rr.ok){ showToast('Could not remove it. Refresh and try again.','error'); return; }
+    await Promise.all([botFuLoad('finished'), botFuLoad('active')]); renderBotFuTab('finished'); return;
+  }
+  if(!confirm('Delete this '+what+'?\n'+(l.address||l.location||l.name||'')+'\n\nIt goes to Trash (you can restore it from there) and leaves the CRM lists.')) return;
   l.deleted = true; l.deletedAt = new Date().toISOString();
-  save(); saveLeadToSupabase(l);
-  showToast('Lead deleted','warning',function(){ l.deleted=false; l.deletedAt=''; save(); saveLeadToSupabase(l); botFuLoad('finished').then(function(){ if(activeTab==='botfudone') renderBotFuTab('finished'); }); showToast('Restored','success'); });
-  botFuRows.finished = (botFuRows.finished||[]).filter(function(x){return x.lead_id!==r.lead_id;});
-  botFuRows.active = (botFuRows.active||[]).filter(function(x){return x.lead_id!==r.lead_id;});
+  if(isTask){ saveJV(); saveJVToSupabase(l); } else { save(); saveLeadToSupabase(l); }
+  if(r.source!=='listing') smsRpc('crm_bot_followup_action_v2', {p_source:r.source, p_contact_id:r.contact_id, p_action:'remove', p_days:1});
+  showToast(what==='TASK'?'Task deleted':'Lead deleted','warning',function(){
+    l.deleted=false; l.deletedAt='';
+    if(isTask){ saveJV(); saveJVToSupabase(l); } else { save(); saveLeadToSupabase(l); }
+    showToast('Restored. If it does not reappear here, refresh.','success');
+  });
+  var same = function(x){ return isTask ? x.task_id!==r.task_id : x.lead_id!==r.lead_id; };
+  botFuRows.finished = (botFuRows.finished||[]).filter(same);
+  botFuRows.active = (botFuRows.active||[]).filter(same);
   render();
 }
 async function renderBotFuTab(view){
@@ -1653,6 +1674,7 @@ async function renderBotFuTab(view){
   var all = botFuRows[view] || [];
   if(view==='finished'){ await botFuLoadEmails(all); if(activeTab!=='botfudone') return; }
   var rows = all.filter(function(r){
+    if(botFuWho!=='all' && r.bot!==botFuWho) return false;
     if(botFuScope==='dmv' && r.nationwide==='Yes') return false;
     if(botFuScope==='nw' && r.nationwide!=='Yes') return false;
     if(botFuChan==='sms' && r.channel==='both') return false;
@@ -1661,7 +1683,9 @@ async function renderBotFuTab(view){
   });
   var nNw = all.filter(function(r){return r.nationwide==='Yes';}).length;
   function chip(on, label, fn){ return '<button class="btn '+(on?'btn-primary':'btn-secondary')+' btn-sm" onclick="'+fn+'">'+label+'</button>'; }
-  var filters = '<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:12px">'
+  var botNames = []; all.forEach(function(r){ if(botNames.indexOf(r.bot)<0) botNames.push(r.bot); });
+  var whoChips = botNames.length>1 ? chip(botFuWho==='all','All bots',"setBotFuWho('all')")+botNames.map(function(n){ return chip(botFuWho===n, n+' ('+all.filter(function(r){return r.bot===n;}).length+')', "setBotFuWho('"+n+"')"); }).join('')+'<span style="width:14px"></span>' : '';
+  var filters = '<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:12px">'+whoChips
     + chip(botFuScope==='all','All ('+all.length+')',"setBotFuScope('all')")
     + chip(botFuScope==='dmv','DMV ('+(all.length-nNw)+')',"setBotFuScope('dmv')")
     + chip(botFuScope==='nw','&#127758; Nationwide ('+nNw+')',"setBotFuScope('nw')")
@@ -1691,25 +1715,27 @@ async function renderBotFuTab(view){
       + '</tr></thead><tbody>'
       + rows.map(function(r){
           var due = new Date(r.due_at).getTime(), overdue = view==='active' && due < nowMs;
-          var nm = '<div style="font-weight:700">'+esc(r.address||'&#8212;')+(r.nationwide==='Yes'?' <span title="Nationwide">&#127758;</span>':'')+'</div>'
+          var nm = '<div style="font-weight:700">'+esc(r.address||r.lead_name||r.phone||'&#8212;')+(r.nationwide==='Yes'?' <span title="Nationwide">&#127758;</span>':'')+'</div>'
                  + '<div style="font-size:11px;color:var(--text3)">'+esc(r.lead_name||'')+(r.phone?' &middot; '+esc(String(r.phone).split('/')[0].trim()):'')+'</div>';
           var dateCell = view==='finished'
             ? '<span style="font-size:12px">'+esc(fmtSchedEt(r.updated_at))+'</span>'
             : '<span style="font-size:12px;font-weight:700;color:'+(overdue?'#dc2626':'var(--text)')+'">'+esc(fmtSchedEt(r.due_at))+(overdue?' &middot; due':'')+'</span>';
-          var cid = esc(r.contact_id);
+          var cid = esc(r.key);
           var last;
           if(view==='finished'){
-            var why = r.status==='handed_off' ? 'Handed off: no reply' : ('Closed'+(r.closed_reason?': '+r.closed_reason:''));
+            var why = r.status==='handed_off' ? 'Handed off: no reply' : (r.status==='replied' ? 'Agent replied' : ('Closed'+(r.closed_reason?': '+r.closed_reason:'')));
             var flag = r.needs_human ? '<div style="margin-top:3px"><span style="font-size:10px;font-weight:800;color:#b45309;background:#fef3c7;border:1px solid #fcd34d;border-radius:10px;padding:1px 7px">&#9888; Needs a person: '+esc(r.human_reason)+'</span></div>' : '';
+            var canHandle = r.source==='listing' || r.task_id || r.lead_id;
             var btn = function(act,label,cls){ return '<button class="btn '+cls+' btn-sm" style="margin:1px" onclick="event.stopPropagation();botFuAct(\''+cid+'\',\''+act+'\')">'+label+'</button>'; };
             last = '<td style="font-size:12px;max-width:260px">'+esc(why)+flag+botFuEmailTag(r)+'</td>'
-              + '<td style="white-space:nowrap" onclick="event.stopPropagation()">'+btn('to_followups','&#10004; Handled','btn-primary')+btn('requeue','&#128260; Re-queue to bot','btn-secondary')+btn('dead','&#128683; Dead','btn-secondary')+btn('delete','&#128465; Delete lead','btn-danger')+'</td>';
+              + '<td style="white-space:nowrap" onclick="event.stopPropagation()">'+(canHandle?btn('to_followups','&#10004; Handled','btn-primary'):'')+(r.source==='listing'?btn('requeue','&#128260; Re-queue to bot','btn-secondary')+btn('dead','&#128683; Dead','btn-secondary'):'')+btn('delete', r.task_id?'&#128465; Delete task':(r.lead_id?'&#128465; Delete lead':'&#10006; Remove'),'btn-danger')+'</td>';
           } else {
             last = '<td style="font-size:12px">'+esc(r.next_step||'')+'</td>'
               + '<td style="font-size:11px">'+(r.assigned_to?'<span style="font-weight:800;color:#6d28d9;background:#ede9fe;border:1px solid #c4b5fd;border-radius:10px;padding:1px 7px">&#128100; '+esc(r.assigned_to)+'</span>':'<span style="color:var(--text4)">&#8212;</span>')+'</td>';
           }
-          return '<tr onclick="openDetail('+r.lead_id+')" style="cursor:pointer"><td>'+nm+'</td>'
-            + '<td><span style="font-size:9px;font-weight:900;color:#fff;background:#0f766e;border-radius:4px;padding:2px 6px">&#129302; LISTING</span></td>'
+          var openFn = botFuOpenFn(r);
+          return '<tr'+(openFn?' onclick="'+openFn+'" style="cursor:pointer"':'')+'><td>'+nm+(r.task_id?' <span style="font-size:9px;font-weight:900;color:#0369a1;background:#e0f2fe;border:1px solid #7dd3fc;border-radius:4px;padding:1px 4px">TASK</span>':(openFn?'':' <span title="Not linked to a CRM lead or task" style="font-size:9px;font-weight:900;color:#4b5563;background:#f3f4f6;border:1px solid #d1d5db;border-radius:4px;padding:1px 4px">NO LEAD</span>'))+'</td>'
+            + '<td><span style="font-size:9px;font-weight:900;color:#fff;background:'+({Listing:'#0f766e',Realtor:'#b45309',Seller:'#6d28d9'}[r.bot]||'#0f766e')+';border-radius:4px;padding:2px 6px">&#129302; '+esc(String(r.bot||'').toUpperCase())+'</span></td>'
             + '<td style="font-size:12px">'+esc(r.marketing_type||'Bot')+'</td><td>'+dateCell+'</td><td>'+chanTag(r)+'</td>'+last+'</tr>';
         }).join('')
       + '</tbody></table></div></div>';
@@ -1718,26 +1744,25 @@ async function renderBotFuTab(view){
   var banner = elig ? '<div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;background:#fef3c7;border:1px solid #fcd34d;border-radius:8px;padding:10px 14px;margin-bottom:12px"><span style="font-size:13px;font-weight:600;color:#92400e">&#9993; '+elig+' agent'+(elig===1?'':'s')+' never replied to the bot and never got an email.</span><button class="btn btn-primary btn-sm" onclick="botFuSendEmails()">Send the first email to '+elig+'</button></div>' : '';
   host.innerHTML = '<div class="followup-container">'+head+banner+filters+body+'</div>';
 }
-async function botFuAct(cid, action){
-  var r = (botFuRows.finished||[]).find(function(x){return x.contact_id===cid;});
+async function botFuAct(key, action){
+  var r = (botFuRows.finished||[]).find(function(x){return x.key===key;});
   if(!r) return;
   var label = (r.address||r.lead_name||'this lead');
-  var msg = { delete:'Delete this from the Finished list?\n'+label+'\n(The history stays on the lead.)',
-              to_followups:'Mark as HANDLED? It moves to OUR Follow-Ups (due today) and leaves the bot lists.\n'+label,
+  var msg = { to_followups:'Mark as HANDLED? It moves to OUR Follow-Ups (due today) and leaves the bot lists.\n'+label,
               requeue:'Give the Listing bot another follow-up in 1 day?\n'+label+'\nThis un-pauses the bot for this agent.',
               dead:'Mark this lead Pass / not interested?\n'+label }[action];
   if(action==='delete'){ botFuDeleteLead(r); return; }
   if(!msg || !confirm(msg)) return;
-  var res = await smsRpc('crm_bot_followup_action', {p_contact_id:cid, p_action:action, p_days:1});
+  var res = await smsRpc('crm_bot_followup_action_v2', {p_source:r.source, p_contact_id:r.contact_id, p_action:action, p_days:1});
   if(!res || !res.ok){ showToast('Could not do that. Refresh and try again.','error'); return; }
-  // keep the local copy of the lead in step with the database so a later save does not undo it
-  var l = leads.find(function(x){return x.id===r.lead_id;});
+  // keep the local copy of the record in step with the database so a later save does not undo it
+  var et = new Date().toLocaleDateString('en-CA',{timeZone:'America/New_York'});
+  var l = r.task_id ? jvLeads.find(function(x){return x.id===r.task_id;}) : leads.find(function(x){return x.id===r.lead_id;});
   if(l){
-    var et = new Date().toLocaleDateString('en-CA',{timeZone:'America/New_York'});
-    if(action==='to_followups'){ l.followUpDate = et; l.botFuBot=''; l.botFuDue=''; l.botFuLabel=''; }
+    if(action==='to_followups'){ l.followUpDate = et; if(!r.task_id){ l.botFuBot=''; l.botFuDue=''; l.botFuLabel=''; } }
     if(action==='dead'){ l.status='Pass'; l.followUpDate=''; l.botFuBot=''; l.botFuDue=''; l.botFuLabel=''; }
   }
-  showToast({delete:'Removed from the list',to_followups:'Handled: moved to our Follow-Ups',requeue:'Re-queued to the Listing bot',dead:'Marked Pass'}[action]);
+  showToast({to_followups:'Handled: moved to our Follow-Ups',requeue:'Re-queued to the Listing bot',dead:'Marked Pass'}[action]);
   await Promise.all([botFuLoad('finished'), botFuLoad('active')]);
   renderBotFuTab('finished');
 }
