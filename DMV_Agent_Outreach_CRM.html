@@ -8924,7 +8924,7 @@ function renderHwaitTab(){
       +chip(hwMkt==='all','All ('+all.length+')',"hwSet('m','all')")+chip(hwMkt==='dmv','DMV ('+nDmv+')',"hwSet('m','dmv')")+chip(hwMkt==='nw','&#127758; Nationwide ('+nNw+')',"hwSet('m','nw')")+'</div>'
     +'<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center"><span style="font-size:11px;font-weight:800;color:#6b7280;width:56px">WHOSE</span>'
       +chip(hwWho==='all','Everyone ('+byM.length+')',"hwSet('w','all')")+names.map(function(n){return chip(hwWho===n,esc(n)+' ('+byM.filter(function(h){return who(h)===n;}).length+')',"hwSet('w','"+String(n).replace(/'/g,"\\'")+"')");}).join('')+'</div>'
-    +(all.length?'<div style="font-size:13px;margin-top:8px">Oldest has waited <b>'+oldest+'</b>.'+(redN?' <b style="color:#dc2626">'+redN+' over 4 hours.</b>':'')+' Over 4 hours turns red and Mike gets a text.</div>':'')+'</div>'
+    +(all.length?'<div style="font-size:13px;margin-top:8px">Oldest has waited <b>'+oldest+'</b>.'+(redN?' <b style="color:#dc2626">'+redN+' over 4 hours.</b>':'')+' Over 4 hours turns red. The owner gets a reminder push every hour (8 AM to 6 PM).</div>':'')+'</div>'
     +'<div style="font-size:12px;color:#6b7280;margin:0 0 10px">Oldest first. <b style="color:#16a34a">Green</b> under 1 hour &middot; <b style="color:#d97706">Orange</b> 1 to 4 hours &middot; <b style="color:#dc2626">Red</b> over 4 hours</div>';
   var col={green:['#22c55e','#dcfce7','#166534'],amber:['#f59e0b','#fef3c7','#92400e'],red:['#ef4444','#fee2e2','#991b1b']};
   var body=rows.length?rows.map(function(h){
