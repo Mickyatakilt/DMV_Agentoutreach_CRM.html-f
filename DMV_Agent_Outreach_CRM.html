@@ -42,7 +42,7 @@
   .user-chip:hover{background:rgba(255,255,255,0.25);}
   .user-avatar{width:22px;height:22px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:700;}
 
-  .tabs{background:var(--surface);border-bottom:2px solid var(--border);padding:0 24px;display:flex;gap:0;position:sticky;top:56px;z-index:90;}
+  .tabs{background:var(--surface);border-bottom:2px solid var(--border);padding:0 24px;display:flex;flex-wrap:wrap;gap:0;position:sticky;top:56px;z-index:90;}
   .tab{padding:11px 16px;font-size:13px;font-weight:600;color:var(--text3);cursor:pointer;border-bottom:2px solid transparent;margin-bottom:-2px;display:flex;align-items:center;gap:6px;transition:all 0.15s;white-space:nowrap;}
   .tab:hover{color:var(--accent);}
   .tab.active{color:var(--accent);border-bottom-color:var(--accent);}
@@ -1663,6 +1663,13 @@ async function botFuDeleteLead(r){
   botFuRows.active = (botFuRows.active||[]).filter(same);
   render();
 }
+function botSubNav(){
+  function n(v){ var r=botFuRows[v]; return r?r.length:''; }
+  function b(t,lb,cnt){ var on=activeTab===t; return '<button class="btn btn-sm '+(on?'btn-primary':'btn-secondary')+'" style="font-weight:700" onclick="setTab(\''+t+'\')">'+lb+(cnt!==''?' <span style="opacity:.8">('+cnt+')</span>':'')+'</button>'; }
+  var hw=(typeof hwVisible==='function')?hwVisible().length:'';
+  return '<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:10px 0 12px">'
+    +b('botfu','&#129302; Active',n('active'))+b('botfudone','&#127937; Follow-Up Finished',n('finished'))+b('hwait','&#9203; Waiting on a Human',hw)+'</div>';
+}
 async function renderBotFuTab(view){
   var host = document.getElementById('tab-content');
   if(!host) return;
@@ -1742,7 +1749,7 @@ async function renderBotFuTab(view){
   }
   var elig = view==='finished' ? (botFuRows.finished||[]).filter(function(r){return botFuEmailState(r)==='eligible';}).length : 0;
   var banner = elig ? '<div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;background:#fef3c7;border:1px solid #fcd34d;border-radius:8px;padding:10px 14px;margin-bottom:12px"><span style="font-size:13px;font-weight:600;color:#92400e">&#9993; '+elig+' agent'+(elig===1?'':'s')+' never replied to the bot and never got an email.</span><button class="btn btn-primary btn-sm" onclick="botFuSendEmails()">Send the first email to '+elig+'</button></div>' : '';
-  host.innerHTML = '<div class="followup-container">'+head+banner+filters+body+'</div>';
+  host.innerHTML = '<div class="followup-container">'+botSubNav()+head+banner+filters+body+'</div>';
 }
 async function botFuAct(key, action){
   var r = (botFuRows.finished||[]).find(function(x){return x.key===key;});
@@ -8938,7 +8945,7 @@ function renderHwaitTab(){
       +'<div style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn btn-primary btn-sm" onclick="hoGo('+(h.lead_id||0)+',\''+esc(h.audience||'')+'\')" style="font-weight:700">Open lead</button>'
       +'<button class="btn btn-sm" onclick="hwDone('+h.id+')" style="font-weight:800;background:#16a34a;color:#fff;border:0">&#10003; Handled</button></div></div>';
   }).join(''):'<div class="empty"><div class="empty-icon">&#9989;</div><h3>Nobody is waiting on a human</h3></div>';
-  host.innerHTML='<div style="padding:0 4px">'+head+body+'</div>';
+  host.innerHTML='<div style="padding:0 4px">'+botSubNav()+head+body+'</div>';
 }
 async function hwDone(id){ hwRaw=hwRaw.filter(function(h){return +h.id!==+id;}); renderHwaitTab(); hwBadge(); await hoHandled(id); }
 function hoMount(){
@@ -9913,9 +9920,7 @@ function renderOutreach(){
     <div class="tabs">
       <div class="tab ${activeTab==='leads'?'active':''}" onclick="setTab('leads')">&#128203; DMV Leads</div>
       <div class="tab ${activeTab==='followups'?'active':''}" onclick="setTab('followups')">&#128197; Follow-Ups ${urgentBadge}</div>
-      <div class="tab ${activeTab==='botfu'?'active':''}" onclick="setTab('botfu')">&#129302; Bot Follow-Ups ${botFuBadgeHTML('active')}</div>
-      <div class="tab ${activeTab==='botfudone'?'active':''}" onclick="setTab('botfudone')">&#127937; Follow-Up Finished ${botFuBadgeHTML('finished')}</div>
-      <div class="tab ${activeTab==='hwait'?'active':''}" onclick="setTab('hwait')">&#9203; Waiting on a Human ${hwBadgeHTML()}</div>
+      <div class="tab ${(activeTab==='botfu'||activeTab==='botfudone'||activeTab==='hwait')?'active':''}" onclick="setTab('botfu')">&#129302; Bot Follow-Ups ${botFuBadgeHTML('active')}</div>
       <div class="tab ${activeTab==='jvleads'?'active':''}" onclick="setTab('jvleads')">&#9989; Tasks<span style="background:#e0f2fe;color:#0369a1;border:1px solid #7dd3fc;border-radius:10px;padding:1px 7px;font-size:10px;font-weight:700">${jvLeads.length}</span></div>
       <div class="tab ${activeTab==='nationwide'?'active':''}" onclick="setTab('nationwide')" style="${activeTab==='nationwide'?'':''}">&#127758; Nationwide <span style="background:#e0f2fe;color:#0369a1;border:1px solid #7dd3fc;border-radius:10px;padding:1px 7px;font-size:10px;font-weight:700">${leads.filter(l=>!l.deleted&&l.nationwide==='Yes').length}</span></div>
       <div class="tab ${activeTab==='sentout'?'active':''}" onclick="setTab('sentout')">&#128231; Sent Out <span style="background:#e0f2fe;color:#0369a1;border:1px solid #7dd3fc;border-radius:10px;padding:1px 7px;font-size:10px;font-weight:700">${leads.filter(l=>!l.deleted&&l.shared).length + jvLeads.filter(l=>!l.deleted&&l.shared).length}</span>${(function(){var n=recipientFUAlertCount();return n>0?' <span title="Recipient follow-ups overdue or due today" style="background:#fee2e2;color:#dc2626;border:1px solid #fca5a5;border-radius:10px;padding:1px 7px;font-size:10px;font-weight:700">&#10071;'+n+'</span>':'';})()}</div>
