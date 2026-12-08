@@ -11020,6 +11020,7 @@ function mpCounterHTML(){
   return '<span title="Contacted today (counts Mark contacted clicks). Keep each Facebook account under the limit to avoid spam blocks." style="display:inline-flex;align-items:center;gap:6px;border:1px solid '+col+';color:'+col+';border-radius:999px;padding:3px 10px;font-size:12px;font-weight:800">&#128172; You today: '+me+' / '+lim+'</span>'
     +(others?'<span style="font-size:11.5px;color:var(--text3)">Team today: '+others+'</span>':'');
 }
+function mpUrl(u){ return /^https:\/\//i.test(String(u||'')) ? u : '#'; }
 function mpUnreadBadge(){ var n=(mpListings||[]).filter(function(l){return l.reply_unread;}).length; return n?'<span style="align-self:center;background:#dc2626;color:#fff;border-radius:999px;padding:1px 9px;font-size:12px;font-weight:800">&#128172; '+n+' new repl'+(n>1?'ies':'y')+'</span>':''; }
 var mpInboxReq = { running:false, status:'' };
 async function mpCheckReplies(){
@@ -11052,9 +11053,9 @@ async function mpOpen(id,keepScroll){
   var thread=msgs.length?msgs.map(function(m){ var me=m.direction==='out'; return '<div style="display:flex;justify-content:'+(me?'flex-end':'flex-start')+';margin:4px 0"><div style="max-width:80%;padding:7px 11px;border-radius:12px;background:'+(me?'#1877f2':'#e5e7eb')+';color:'+(me?'#fff':'#111')+';font-size:13px;white-space:pre-wrap">'+esc(m.body)+'<div style="font-size:10px;opacity:.7;margin-top:2px">'+mpAgo(m.seen_at)+'</div></div></div>'; }).join(''):'<div style="color:var(--text3);font-size:13px">'+(l.status==='contacted'?'No messages read yet. Click Check replies.':'Not contacted yet.')+'</div>';
   el.innerHTML='<div class="mpd-body" style="width:min(640px,100%);height:100%;background:var(--surface,#fff);overflow:auto;padding:18px;box-shadow:-8px 0 30px rgba(0,0,0,.25)">'
    +'<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px"><div><div style="font-size:22px;font-weight:800">'+esc(l.price_text||mpMoney(l.price))+' <span style="font-size:13px;background:#16a34a;color:#fff;border-radius:999px;padding:2px 10px">'+g+'/5</span></div><div style="font-weight:600;margin-top:2px">'+esc(l.title||'')+'</div><div style="font-size:12.5px;color:var(--text3)">'+esc(l.location||'')+' &middot; '+esc(l.listed_text||'')+(l.beds?' &middot; '+l.beds+' bd':'')+(l.baths?' / '+l.baths+' ba':'')+'</div></div><button class="btn btn-secondary btn-sm" onclick="mpCloseDetail()" style="font-weight:800">&#10005; Close</button></div>'
-   +(imgs.length?'<div style="display:flex;gap:6px;overflow-x:auto;margin:12px 0;padding-bottom:4px">'+imgs.map(function(u){return '<img src="'+esc(u)+'" onclick="window.open(this.src,\'_blank\')" style="height:150px;border-radius:8px;flex:none;cursor:zoom-in" loading="lazy">';}).join('')+'</div><div style="font-size:11.5px;color:var(--text3);margin-top:-6px;margin-bottom:8px">'+imgs.length+' of '+(l.photos||imgs.length)+' photos shown. Open on Facebook for all.</div>':'')
-   +'<div style="display:flex;gap:6px;flex-wrap:wrap;margin:8px 0"><button class="btn btn-primary btn-sm" onclick="mpMessage('+l.id+')" style="font-weight:700">&#128172; Message seller</button><button class="btn btn-secondary btn-sm" onclick="mpSetStatus('+l.id+',\'contacted\');setTimeout(mpDetailRefresh,400)">&#10003; Mark contacted</button><a class="btn btn-secondary btn-sm" href="'+esc(l.url||'#')+'" target="_blank" rel="noopener">Open on Facebook</a><button class="btn btn-secondary btn-sm" onclick="mpSetStatus('+l.id+',\'skip\');mpCloseDetail()">Skip</button></div>'
-   +(l.seller_name?'<div style="font-size:13px"><b>Seller:</b> '+(l.seller_url?'<a href="'+esc(l.seller_url)+'" target="_blank" rel="noopener">'+esc(l.seller_name)+'</a>':esc(l.seller_name))+(l.contacted_by?' &middot; contacted by '+esc(l.contacted_by)+' '+mpAgo(l.contacted_at):'')+'</div>':'')
+   +(imgs.length?'<div style="display:flex;gap:6px;overflow-x:auto;margin:12px 0;padding-bottom:4px">'+imgs.filter(function(u){return /^https:\/\//i.test(u);}).map(function(u){return '<img src="'+esc(u)+'" onclick="window.open(this.src,\'_blank\')" style="height:150px;border-radius:8px;flex:none;cursor:zoom-in" loading="lazy">';}).join('')+'</div><div style="font-size:11.5px;color:var(--text3);margin-top:-6px;margin-bottom:8px">'+imgs.length+' of '+(l.photos||imgs.length)+' photos shown. Open on Facebook for all.</div>':'')
+   +'<div style="display:flex;gap:6px;flex-wrap:wrap;margin:8px 0"><button class="btn btn-primary btn-sm" onclick="mpMessage('+l.id+')" style="font-weight:700">&#128172; Message seller</button><button class="btn btn-secondary btn-sm" onclick="mpSetStatus('+l.id+',\'contacted\');setTimeout(mpDetailRefresh,400)">&#10003; Mark contacted</button><a class="btn btn-secondary btn-sm" href="'+esc(mpUrl(l.url))+'" target="_blank" rel="noopener">Open on Facebook</a><button class="btn btn-secondary btn-sm" onclick="mpSetStatus('+l.id+',\'skip\');mpCloseDetail()">Skip</button></div>'
+   +(l.seller_name?'<div style="font-size:13px"><b>Seller:</b> '+(l.seller_url?'<a href="'+esc(mpUrl(l.seller_url))+'" target="_blank" rel="noopener">'+esc(l.seller_name)+'</a>':esc(l.seller_name))+(l.contacted_by?' &middot; contacted by '+esc(l.contacted_by)+' '+mpAgo(l.contacted_at):'')+'</div>':'')
    +((l.phones&&l.phones.length)||(l.reply_phones&&l.reply_phones.length)?'<div style="margin-top:6px;font-size:14px">&#128222; '+[].concat(l.phones||[],l.reply_phones||[]).filter(function(v,i,a){return a.indexOf(v)===i;}).map(function(p){return '<a href="tel:'+esc(p.replace(/[^0-9]/g,''))+'" style="font-weight:800">'+esc(p)+'</a>';}).join(', ')+'</div>':'')
    +(l.reasons&&l.reasons.length?'<div style="font-size:12px;color:var(--text3);margin-top:6px">Why this grade: '+esc(l.reasons.join(' · '))+'</div>':'')
    +'<h4 style="margin:14px 0 4px">Description</h4><div style="font-size:13.5px;white-space:pre-wrap;line-height:1.45">'+esc(l.description||'(none)')+'</div>'
@@ -11081,7 +11082,7 @@ function mpCard(l){
    +'<span style="font-size:11.5px;color:var(--text3)">'+esc(l.listed_text||'')+(l.city_id?' &middot; '+esc(mpCityName(l.city_id)):'')+' &middot; found '+mpAgo(l.first_seen)+'</span></div>'
    +'<div style="margin-top:3px"><a href="#" onclick="mpOpen('+l.id+');return false" style="color:inherit;font-weight:600;text-decoration:underline dotted">'+esc(l.title||'')+'</a> <span style="color:var(--text3)">'+esc(l.location||'')+'</span></div>'
    +(l.replied?'<div style="margin-top:4px;padding:5px 8px;border-radius:6px;background:'+(l.reply_unread?'#fef9c3':'#f1f5f9')+';font-size:12.5px">&#128172; <b>'+(l.reply_unread?'New reply':'Replied')+'</b> '+mpAgo(l.last_reply_at)+': '+esc((l.last_reply||'').slice(0,140))+'</div>':'')
-   +(l.seller_name?'<div style="font-size:12px;color:var(--text3)">Seller: '+(l.seller_url?'<a href="'+esc(l.seller_url)+'" target="_blank" rel="noopener">'+esc(l.seller_name)+'</a>':esc(l.seller_name))+'</div>':'')
+   +(l.seller_name?'<div style="font-size:12px;color:var(--text3)">Seller: '+(l.seller_url?'<a href="'+esc(mpUrl(l.seller_url))+'" target="_blank" rel="noopener">'+esc(l.seller_name)+'</a>':esc(l.seller_name))+'</div>':'')
    +(l.photos?'<div style="font-size:11.5px;color:var(--text3);margin-top:2px">&#128247; '+l.photos+' photo'+(l.photos>1?'s':'')+'</div>':'')
    +(l.phones&&l.phones.length?'<div style="margin-top:4px;font-size:13px">&#128222; <b>Phone in listing:</b> '+l.phones.map(function(p){return '<a href="tel:'+esc(p.replace(/[^0-9]/g,''))+'" style="font-weight:700">'+esc(p)+'</a>';}).join(', ')+'</div>':'')
    +(l.reasons&&l.reasons.length?'<div style="font-size:11.5px;color:var(--text3);margin-top:2px">'+esc(l.reasons.join(' · '))+'</div>':'')
@@ -11090,7 +11091,7 @@ function mpCard(l){
    +'<button class="btn btn-secondary btn-sm" onclick="mpOpen('+l.id+')" style="font-weight:700">&#128196; Details'+(l.replied?' &amp; replies':'')+'</button>'
    +'<button class="btn btn-primary btn-sm" onclick="mpMessage('+l.id+')" style="font-weight:700">&#128172; Message seller</button>'
    +'<button class="btn btn-secondary btn-sm" onclick="mpSetStatus('+l.id+',\'contacted\')">&#10003; Mark contacted</button>'
-   +'<a class="btn btn-secondary btn-sm" href="'+esc(l.url||'#')+'" target="_blank" rel="noopener">Open listing</a>'
+   +'<a class="btn btn-secondary btn-sm" href="'+esc(mpUrl(l.url))+'" target="_blank" rel="noopener">Open listing</a>'
    +'<button class="btn btn-secondary btn-sm" onclick="mpSetStatus('+l.id+',\'skip\')">Skip</button>'
    +'</div></div></div>';
 }
@@ -11101,7 +11102,7 @@ function mpMessage(id){
   var msg = (mpSettings&&mpSettings.first_message)||'Hi, is this home still available?';
   var done=function(){ showToast('Message copied. Paste it in the Marketplace chat and press Send, then click Mark contacted.','success'); };
   try{ navigator.clipboard.writeText(msg).then(done, done); }catch(e){ done(); }
-  window.open(l.url,'_blank','noopener');
+  window.open(mpUrl(l.url),'_blank','noopener');
 }
 async function mpSetStatus(id,status){
   var patch={status:status};
