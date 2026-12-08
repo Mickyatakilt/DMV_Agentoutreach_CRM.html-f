@@ -11036,6 +11036,7 @@ function mpCard(l){
    +'<span style="font-size:11.5px;color:var(--text3)">'+esc(l.listed_text||'')+(l.city_id?' &middot; '+esc(mpCityName(l.city_id)):'')+' &middot; found '+mpAgo(l.first_seen)+'</span></div>'
    +'<div style="margin-top:3px">'+esc(l.title||'')+' <span style="color:var(--text3)">'+esc(l.location||'')+'</span></div>'
    +(l.seller_name?'<div style="font-size:12px;color:var(--text3)">Seller: '+(l.seller_url?'<a href="'+esc(l.seller_url)+'" target="_blank" rel="noopener">'+esc(l.seller_name)+'</a>':esc(l.seller_name))+'</div>':'')
+   +(l.photos?'<div style="font-size:11.5px;color:var(--text3);margin-top:2px">&#128247; '+l.photos+' photo'+(l.photos>1?'s':'')+'</div>':'')
    +(l.phones&&l.phones.length?'<div style="margin-top:4px;font-size:13px">&#128222; <b>Phone in listing:</b> '+l.phones.map(function(p){return '<a href="tel:'+esc(p.replace(/[^0-9]/g,''))+'" style="font-weight:700">'+esc(p)+'</a>';}).join(', ')+'</div>':'')
    +(l.reasons&&l.reasons.length?'<div style="font-size:11.5px;color:var(--text3);margin-top:2px">'+esc(l.reasons.join(' · '))+'</div>':'')
    +(l.description?'<div style="font-size:12.5px;margin-top:6px;max-height:54px;overflow:hidden;color:var(--text2,#475569)">'+esc(l.description.slice(0,260))+'</div>':'')
@@ -11074,7 +11075,7 @@ function mpList(v){ return String(v||'').split(/[\n,]/).map(function(s){return s
 async function mpSaveSettings(){
   var g=function(i){return document.getElementById(i).value;};
   var patch={ min_price:parseInt(g('mp-minp'),10)||0, max_price:parseInt(g('mp-maxp'),10)||0, min_beds:parseInt(g('mp-beds'),10)||0,
-    max_days_listed:parseInt(g('mp-days'),10)||3, hot_score:parseInt(g('mp-hot'),10)||55, max_details_per_run:parseInt(g('mp-det'),10)||25, daily_limit:parseInt(g('mp-lim'),10)||12,
+    max_days_listed:parseInt(g('mp-days'),10)||3, hot_score:parseInt(g('mp-hot'),10)||55, max_details_per_run:parseInt(g('mp-det'),10)||25, daily_limit:parseInt(g('mp-lim'),10)||12, min_photos:parseInt(g('mp-photos'),10)||2,
     rehab_keywords:mpList(g('mp-reh')), include_keywords:mpList(g('mp-inc')), exclude_keywords:mpList(g('mp-exc')), first_message:g('mp-msg').trim()||'Hi, is this home still available?',
     paused:document.getElementById('mp-paused').checked, updated_at:new Date().toISOString() };
   try{ await sbFetch('mp_settings?id=eq.1','PATCH',patch); showToast('Marketplace filters saved (new scans use them).','success'); await mpLoad(); mpRefresh(); }
@@ -11093,7 +11094,7 @@ function mpCfgHTML(){
   return '<div style="border:1px solid var(--border,#e2e8f0);border-radius:10px;padding:12px;margin-bottom:14px;background:var(--surface,#fff)">'
    +'<div style="display:flex;gap:14px;flex-wrap:wrap;align-items:center;font-size:12.5px">'
    +'<span>Price '+inp('mp-minp',s.min_price)+' to '+inp('mp-maxp',s.max_price)+'</span><span>Min beds '+inp('mp-beds',s.min_beds,50)+'</span>'
-   +'<span>Listed within (days) '+inp('mp-days',s.max_days_listed,50)+'</span><span>Hot at score '+inp('mp-hot',s.hot_score,50)+'</span><span>Detail pages / run '+inp('mp-det',s.max_details_per_run,50)+'</span><span>Messages / person / day '+inp('mp-lim',s.daily_limit||12,50)+'</span>'
+   +'<span>Listed within (days) '+inp('mp-days',s.max_days_listed,50)+'</span><span>Hot at score '+inp('mp-hot',s.hot_score,50)+'</span><span>Detail pages / run '+inp('mp-det',s.max_details_per_run,50)+'</span><span>Messages / person / day '+inp('mp-lim',s.daily_limit||12,50)+'</span><span>Min photos '+inp('mp-photos',s.min_photos||2,50)+'</span>'
    +'<label><input type="checkbox" id="mp-paused" '+(s.paused?'checked':'')+'> Pause Marketplace scraping</label></div>'
    +'<div style="margin-top:8px;font-size:12.5px"><b>Rehab words</b> (any match = HOT)<br><textarea id="mp-reh" rows="2" style="width:100%;padding:6px;border:1px solid var(--border,#cbd5e1);border-radius:6px">'+esc((s.rehab_keywords||[]).join(', '))+'</textarea></div>'
    +'<div style="margin-top:6px;font-size:12.5px">Motivation words (boost score)<br><textarea id="mp-inc" rows="2" style="width:100%;padding:6px;border:1px solid var(--border,#cbd5e1);border-radius:6px">'+esc((s.include_keywords||[]).join(', '))+'</textarea></div>'
