@@ -525,6 +525,19 @@
   .em-t{font-weight:800;font-size:13.5px;word-break:break-word;} .em-s{font-size:11.5px;color:var(--text3);margin-top:2px;} .em-sub{font-size:12.5px;font-weight:600;margin-top:4px;word-break:break-word;}
   .em-pv{font-size:12.5px;color:var(--text2);margin-top:3px;white-space:pre-wrap;word-break:break-word;max-height:70px;overflow:hidden;}
   .em-act{display:flex;gap:6px;margin-top:8px;} .em-act button{border:0;border-radius:8px;padding:6px 11px;font-size:12px;font-weight:700;cursor:pointer;background:#2563eb;color:#fff;} .em-act button.g{background:#e2e8f0;color:#0f172a;}
+  /* ============ Facebook replies button (floating, stacks above Email / Handoffs / Assistance / Important) ============ */
+  .fbr-fab{position:fixed;right:22px;bottom:84px;z-index:362;display:none;align-items:center;gap:8px;border:none;cursor:pointer;background:linear-gradient(135deg,#1877f2,#0c5bd6);color:#fff;font-weight:800;font-size:14px;padding:12px 18px;border-radius:999px;box-shadow:0 8px 24px rgba(24,119,242,.45);}
+  .fbr-fab.on{display:flex;animation:fbrpulse 2s infinite;}
+  @keyframes fbrpulse{0%{box-shadow:0 0 0 0 rgba(24,119,242,.55)}70%{box-shadow:0 0 0 10px rgba(24,119,242,0)}100%{box-shadow:0 0 0 0 rgba(24,119,242,0)}}
+  .fbr-badge{position:absolute;top:-8px;right:-4px;min-width:24px;height:24px;border-radius:12px;background:#dc2626;color:#fff;font-size:13px;font-weight:800;display:flex;align-items:center;justify-content:center;padding:0 6px;border:2px solid #fff;}
+  .fbr-panel{position:fixed;right:22px;bottom:146px;z-index:367;width:420px;max-width:calc(100vw - 32px);max-height:70vh;background:var(--surface);border:1px solid var(--border);border-radius:16px;box-shadow:0 20px 60px rgba(0,0,0,.3);display:none;flex-direction:column;overflow:hidden;}
+  .fbr-panel.open{display:flex;}
+  .fbr-head{background:linear-gradient(135deg,#1877f2,#0c5bd6);color:#fff;padding:14px 16px;display:flex;justify-content:space-between;align-items:center;}
+  .fbr-head small{display:block;opacity:.9;font-weight:500;font-size:11px;}
+  .fbr-x{background:rgba(255,255,255,.25);border:none;color:#fff;width:28px;height:28px;border-radius:8px;cursor:pointer;}
+  .fbr-list{overflow:auto;padding:8px 10px 12px;}
+  .fbr-item{border:1px solid var(--border);border-left:4px solid #1877f2;border-radius:11px;padding:10px;margin-bottom:8px;background:var(--surface);}
+  .fbr-act{display:flex;gap:6px;margin-top:8px;} .fbr-act button{border:0;border-radius:8px;padding:6px 11px;font-size:12px;font-weight:700;cursor:pointer;background:#1877f2;color:#fff;} .fbr-act button.g{background:#e2e8f0;color:#0f172a;}
   /* ============ Assistance (floating task reminders, every tab) ============ */
   .asst-fab{position:fixed;right:22px;bottom:22px;z-index:360;display:flex;align-items:center;gap:8px;border:none;cursor:pointer;background:linear-gradient(135deg,#0d9488,#0891b2);color:#fff;font-weight:800;font-size:14px;padding:12px 18px;border-radius:999px;box-shadow:0 8px 24px rgba(8,145,178,.45);}
   .asst-badge{position:absolute;top:-8px;right:-4px;min-width:24px;height:24px;border-radius:12px;background:#dc2626;color:#fff;font-size:13px;font-weight:800;display:none;align-items:center;justify-content:center;padding:0 6px;border:2px solid #fff;animation:asstpulse 1.8s infinite;}
@@ -9393,6 +9406,56 @@ function emOpenLead(id){
   emToggle(false);
   try{ if(r.record_kind==='task') openJVDetail(rid); else openDetail(rid); }catch(e){ showToast('Could not open that lead','error'); }
 }
+// =================== Facebook Marketplace replies button (floating, every tab) ===================
+var fbrItems=[], fbrOpen=false;
+function fbrMount(){
+  if(authProfile && authProfile.role==='recipient') return;
+  if(document.getElementById('fbr-root')) return;
+  var root=document.createElement('div'); root.id='fbr-root';
+  root.innerHTML='<button id="fbr-fab" class="fbr-fab" onclick="fbrToggle()" title="Seller replies from Facebook Marketplace"><span>&#128172;</span><span>Facebook</span><span id="fbr-badge" class="fbr-badge">0</span></button>'
+    +'<div id="fbr-panel" class="fbr-panel"><div class="fbr-head"><span><b>&#128172; Facebook replies</b><small>sellers who answered your Marketplace message</small></span><button class="fbr-x" onclick="fbrToggle(false)">&#10005;</button></div><div id="fbr-list" class="fbr-list"></div></div>';
+  document.body.appendChild(root);
+  fbrLoad(); setInterval(fbrLoad,30000); setInterval(fbrPlace,1500);
+  window.addEventListener('focus',function(){ fbrLoad(); });
+}
+function fbrPlace(){
+  var fab=document.getElementById('fbr-fab'), pan=document.getElementById('fbr-panel'); if(!fab) return;
+  var top=window.innerHeight;
+  ['#asst-fab','#asst-impbtn','.ho-fab.on','.em-fab.on'].forEach(function(sel){ var e=document.querySelector(sel); if(!e) return; var r=e.getBoundingClientRect(); if(r.height>0 && r.top<top) top=r.top; });
+  var b=Math.max(22, window.innerHeight-top+12);
+  fab.style.bottom=b+'px'; if(pan) pan.style.bottom=(b+62)+'px';
+}
+async function fbrLoad(){
+  try{ fbrItems=await sbFetch('mp_listings?select=id,listing_id,title,seller_name,price_text,last_reply,last_reply_at&reply_unread=eq.true&order=last_reply_at.desc&limit=50')||[]; }catch(e){ return; }
+  fbrRender();
+}
+function fbrRender(){
+  var fab=document.getElementById('fbr-fab'), badge=document.getElementById('fbr-badge'), list=document.getElementById('fbr-list'); if(!fab) return;
+  var n=fbrItems.length; fab.classList.toggle('on', n>0);
+  if(badge) badge.textContent=n>99?'99+':String(n);
+  fbrPlace();
+  if(!list) return;
+  if(!n){ list.innerHTML='<div style="padding:18px 6px;color:var(--text3);font-size:13px;text-align:center">No new Facebook replies.</div>'; return; }
+  list.innerHTML=fbrItems.map(function(r){
+    return '<div class="fbr-item"><div style="font-weight:800;font-size:13.5px">'+esc(r.seller_name||'Seller')+' <span style="font-weight:600;color:var(--text3)">&middot; '+esc(r.price_text||'')+'</span></div>'
+      +'<div style="font-size:11.5px;color:var(--text3)">'+esc(r.title||'')+' &middot; '+esc(mpAgo(r.last_reply_at))+'</div>'
+      +'<div style="font-size:12.5px;margin-top:4px;white-space:pre-wrap;max-height:70px;overflow:hidden">'+esc((r.last_reply||'').slice(0,200))+'</div>'
+      +'<div class="fbr-act"><button onclick="fbrGo('+r.id+')">Open</button><button class="g" onclick="fbrHandled('+r.id+')">&#10003; Handled</button></div></div>';
+  }).join('');
+}
+function fbrToggle(v){ fbrOpen=(typeof v==='boolean')?v:!fbrOpen; var p=document.getElementById('fbr-panel'); if(p) p.classList.toggle('open',fbrOpen); if(fbrOpen) fbrLoad(); }
+async function fbrHandled(id){
+  fbrItems=fbrItems.filter(function(x){return x.id!==id;}); fbrRender();
+  try{ await sbFetch('mp_listings?id=eq.'+id,'PATCH',{reply_unread:false}); (mpListings||[]).forEach(function(l){ if(l.id===id) l.reply_unread=false; }); }catch(e){ showToast('Could not mark handled','error'); fbrLoad(); }
+}
+async function fbrGo(id){
+  fbrToggle(false);
+  fbTab='mp'; try{ localStorage.setItem('fbTab','mp'); }catch(e){}
+  if(activeSection!=='fb') setSection('fb');
+  if(mpListings===null||!(mpListings||[]).some(function(l){return l.id===id;})) await mpLoad();
+  mpFilter='contacted'; mpRefresh();
+  setTimeout(function(){ mpOpen(id); fbrItems=fbrItems.filter(function(x){return x.id!==id;}); fbrRender(); },60);
+}
 // =================== Assistance (task reminders on every tab) ===================
 var asstView='all', asstNotifs=[], asstNotifDraft={}, asstTasks=[], asstLast=null, asstOpen=false, asstEditing=null, asstUndoT=null, asstDraft=null;
 function asstToday(){ var d=new Date(); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
@@ -9874,6 +9937,7 @@ function render(){
   asstMount(); // floating Assistance task reminders (every tab)
   hoMount();   // floating bot-handoff popup + red count (every tab)
   emMount();   // floating Email button + unread reply count (every tab)
+  fbrMount();  // floating Facebook Marketplace replies button + count (every tab)
   if(activeSection==='lists'){ renderLists(); return; }
   if(activeSection==='inbox'){ renderInbox(); return; }
   if(activeSection==='dispo'){ renderDispo(); return; }
