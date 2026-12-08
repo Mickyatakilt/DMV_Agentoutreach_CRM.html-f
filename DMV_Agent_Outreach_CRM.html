@@ -11100,11 +11100,33 @@ async function mpCheckReplies(){
     },5000);
   }catch(e){ showToast('Could not start reply check: '+String(e).slice(0,100),'error'); }
 }
-var mpDetailId=null;
+var mpDetailId=null, mpPhoto=0, mpImgs=[];
+function mpGalleryHTML(imgs,l){
+  imgs=imgs.filter(function(u){return /^https:\/\//i.test(u);}); mpImgs=imgs; if(mpPhoto>=imgs.length) mpPhoto=0;
+  if(!imgs.length) return '';
+  var btn='position:absolute;top:50%;transform:translateY(-50%);width:38px;height:38px;border-radius:50%;border:none;background:rgba(15,23,42,.65);color:#fff;font-size:20px;font-weight:800;cursor:pointer';
+  return '<div style="position:relative;margin:12px 0 6px;background:#0f172a;border-radius:10px;overflow:hidden"><img id="mp-bigimg" src="'+esc(imgs[mpPhoto])+'" onclick="window.open(this.src,\'_blank\')" style="width:100%;max-height:380px;object-fit:contain;display:block;cursor:zoom-in">'
+   +(imgs.length>1?'<button onclick="mpGo(-1)" style="'+btn+';left:8px" title="Previous photo (left arrow key)">&#8249;</button><button onclick="mpGo(1)" style="'+btn+';right:8px" title="Next photo (right arrow key)">&#8250;</button>':'')
+   +'<span id="mp-photoct" style="position:absolute;bottom:8px;right:10px;background:rgba(15,23,42,.7);color:#fff;border-radius:999px;padding:2px 10px;font-size:12px;font-weight:700">'+(mpPhoto+1)+' / '+imgs.length+'</span></div>'
+   +(imgs.length>1?'<div id="mp-thumbs" style="display:flex;gap:5px;overflow-x:auto;padding-bottom:4px">'+imgs.map(function(u,i){return '<img src="'+esc(u)+'" onclick="mpShow('+i+')" data-i="'+i+'" style="height:54px;width:76px;object-fit:cover;border-radius:6px;flex:none;cursor:pointer;border:2px solid '+(i===mpPhoto?'#1877f2':'transparent')+'" loading="lazy">';}).join('')+'</div>':'')
+   +'<div style="font-size:11.5px;color:var(--text3);margin:2px 0 6px">'+imgs.length+(l.photos&&l.photos>imgs.length?' of '+l.photos:'')+' photos'+(l.photos&&l.photos>imgs.length?' saved (more get added at the next scan)':'')+'. Use the arrows or your keyboard left/right keys.</div>';
+}
+function mpShow(i){
+  if(!mpImgs.length) return; mpPhoto=(i+mpImgs.length)%mpImgs.length;
+  var b=document.getElementById('mp-bigimg'); if(b) b.src=mpImgs[mpPhoto];
+  var c=document.getElementById('mp-photoct'); if(c) c.textContent=(mpPhoto+1)+' / '+mpImgs.length;
+  document.querySelectorAll('#mp-thumbs img').forEach(function(t){ var on=+t.getAttribute('data-i')===mpPhoto; t.style.borderColor=on?'#1877f2':'transparent'; if(on) t.scrollIntoView({block:'nearest',inline:'center'}); });
+}
+function mpGo(d){ mpShow(mpPhoto+d); }
+document.addEventListener('keydown',function(e){
+  if(mpDetailId===null) return; var t=e.target&&e.target.tagName; if(t==='INPUT'||t==='TEXTAREA') return;
+  if(e.key==='ArrowRight'){ mpGo(1); e.preventDefault(); } else if(e.key==='ArrowLeft'){ mpGo(-1); e.preventDefault(); } else if(e.key==='Escape'){ mpCloseDetail(); }
+});
 function mpDetailRefresh(){ if(mpDetailId!==null) mpOpen(mpDetailId,true); }
 function mpCloseDetail(){ mpDetailId=null; var m=document.getElementById('mp-detail'); if(m) m.remove(); }
 async function mpOpen(id,keepScroll){
   var l=(mpListings||[]).filter(function(x){return x.id===id;})[0]; if(!l) return;
+  if(mpDetailId!==id && !keepScroll) mpPhoto=0;
   mpDetailId=id;
   var msgs=[]; try{ msgs=await sbFetch('mp_messages?select=direction,body,seen_at&listing_id=eq.'+encodeURIComponent(l.listing_id)+'&order=id.asc'); }catch(e){}
   if(l.reply_unread){ l.reply_unread=false; sbFetch('mp_listings?id=eq.'+id,'PATCH',{reply_unread:false}).catch(function(){}); mpRefresh(); }
@@ -11117,12 +11139,12 @@ async function mpOpen(id,keepScroll){
   var thread=msgs.length?msgs.map(function(m){ var me=m.direction==='out'; return '<div style="display:flex;justify-content:'+(me?'flex-end':'flex-start')+';margin:4px 0"><div style="max-width:80%;padding:7px 11px;border-radius:12px;background:'+(me?'#1877f2':'#e5e7eb')+';color:'+(me?'#fff':'#111')+';font-size:13px;white-space:pre-wrap">'+esc(m.body)+'<div style="font-size:10px;opacity:.7;margin-top:2px">'+mpAgo(m.seen_at)+'</div></div></div>'; }).join(''):'<div style="color:var(--text3);font-size:13px">'+(l.status==='contacted'?'No messages read yet. Click Check replies.':'Not contacted yet.')+'</div>';
   el.innerHTML='<div class="mpd-body" style="width:min(640px,100%);height:100%;background:var(--surface,#fff);overflow:auto;padding:18px;box-shadow:-8px 0 30px rgba(0,0,0,.25)">'
    +'<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px"><div><div style="font-size:22px;font-weight:800">'+esc(l.price_text||mpMoney(l.price))+' <span style="font-size:13px;background:#16a34a;color:#fff;border-radius:999px;padding:2px 10px">'+g+'/5</span></div><div style="font-weight:600;margin-top:2px">'+esc(l.title||'')+'</div><div style="font-size:12.5px;color:var(--text3)">'+esc(l.location||'')+' &middot; '+esc(l.listed_text||'')+(l.beds?' &middot; '+l.beds+' bd':'')+(l.baths?' / '+l.baths+' ba':'')+'</div></div><button class="btn btn-secondary btn-sm" onclick="mpCloseDetail()" style="font-weight:800">&#10005; Close</button></div>'
-   +(imgs.length?'<div style="display:flex;gap:6px;overflow-x:auto;margin:12px 0;padding-bottom:4px">'+imgs.filter(function(u){return /^https:\/\//i.test(u);}).map(function(u){return '<img src="'+esc(u)+'" onclick="window.open(this.src,\'_blank\')" style="height:150px;border-radius:8px;flex:none;cursor:zoom-in" loading="lazy">';}).join('')+'</div><div style="font-size:11.5px;color:var(--text3);margin-top:-6px;margin-bottom:8px">'+imgs.length+' of '+(l.photos||imgs.length)+' photos shown. Open on Facebook for all.</div>':'')
+   +mpGalleryHTML(imgs,l)
    +'<div style="display:flex;gap:6px;flex-wrap:wrap;margin:8px 0"><button class="btn btn-primary btn-sm" onclick="mpMessage('+l.id+')" style="font-weight:700">&#128172; Message seller</button><button class="btn btn-secondary btn-sm" onclick="mpSetStatus('+l.id+',\'contacted\');setTimeout(mpDetailRefresh,400)">&#10003; Mark contacted</button><a class="btn btn-secondary btn-sm" href="'+esc(mpUrl(l.url))+'" target="_blank" rel="noopener">Open on Facebook</a><button class="btn btn-secondary btn-sm" onclick="mpSetStatus('+l.id+',\'skip\');mpCloseDetail()">Skip</button></div>'
    +(l.seller_name?'<div style="font-size:13px"><b>Seller:</b> '+(l.seller_url?'<a href="'+esc(mpUrl(l.seller_url))+'" target="_blank" rel="noopener">'+esc(l.seller_name)+'</a>':esc(l.seller_name))+(l.contacted_by?' &middot; contacted by '+esc(l.contacted_by)+' '+mpAgo(l.contacted_at):'')+'</div>':'')
    +((l.phones&&l.phones.length)||(l.reply_phones&&l.reply_phones.length)?'<div style="margin-top:6px;font-size:14px">&#128222; '+[].concat(l.phones||[],l.reply_phones||[]).filter(function(v,i,a){return a.indexOf(v)===i;}).map(function(p){return '<a href="tel:'+esc(p.replace(/[^0-9]/g,''))+'" style="font-weight:800">'+esc(p)+'</a>';}).join(', ')+'</div>':'')
    +(l.reasons&&l.reasons.length?'<div style="font-size:12px;color:var(--text3);margin-top:6px">Why this grade: '+esc(l.reasons.join(' · '))+'</div>':'')
-   +'<h4 style="margin:14px 0 4px">Description</h4><div style="font-size:13.5px;white-space:pre-wrap;line-height:1.45">'+esc(l.description||'(none)')+'</div>'
+   +'<h4 style="margin:14px 0 4px">Description</h4><div style="font-size:13.5px;white-space:pre-wrap;line-height:1.45">'+esc(String(l.description||'(none)').split(/\n\s*See less/i)[0])+'</div>'
    +'<h4 style="margin:16px 0 4px;display:flex;justify-content:space-between;align-items:center">Conversation <button class="btn btn-secondary btn-sm" '+(mpInboxReq.running?'disabled':'')+' onclick="mpCheckReplies()">'+(mpInboxReq.running?'&#9203; Checking&hellip;':'&#128260; Check replies now')+'</button></h4>'
    +'<div style="background:#f8fafc;border:1px solid var(--border,#e2e8f0);border-radius:10px;padding:10px">'+thread+'</div>'
    +'<div style="font-size:11.5px;color:var(--text3);margin-top:6px">Replies are read from Facebook automatically a few times a day. Send your answers on Facebook so it sees a real person.</div></div>';
