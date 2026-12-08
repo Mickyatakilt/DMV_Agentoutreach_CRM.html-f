@@ -11020,6 +11020,50 @@ function mpCounterHTML(){
   return '<span title="Contacted today (counts Mark contacted clicks). Keep each Facebook account under the limit to avoid spam blocks." style="display:inline-flex;align-items:center;gap:6px;border:1px solid '+col+';color:'+col+';border-radius:999px;padding:3px 10px;font-size:12px;font-weight:800">&#128172; You today: '+me+' / '+lim+'</span>'
     +(others?'<span style="font-size:11.5px;color:var(--text3)">Team today: '+others+'</span>':'');
 }
+function mpUnreadBadge(){ var n=(mpListings||[]).filter(function(l){return l.reply_unread;}).length; return n?'<span style="align-self:center;background:#dc2626;color:#fff;border-radius:999px;padding:1px 9px;font-size:12px;font-weight:800">&#128172; '+n+' new repl'+(n>1?'ies':'y')+'</span>':''; }
+var mpInboxReq = { running:false, status:'' };
+async function mpCheckReplies(){
+  if(mpInboxReq.running) return;
+  try{
+    var rows=await sbFetch('mp_inbox_requests','POST',[{status:'pending'}]); var id=rows&&rows[0]&&rows[0].id; if(!id) return;
+    mpInboxReq={running:true,status:'pending'}; showToast('Checking Facebook for replies (about 1 minute)...','success'); mpRefresh(); mpDetailRefresh();
+    var t0=Date.now(), iv=setInterval(async function(){
+      try{ var r=await sbFetch('mp_inbox_requests?select=status,summary,error&id=eq.'+id); var x=r&&r[0];
+        if(x&&(x.status==='done'||x.status==='error')||Date.now()-t0>8*60000){ clearInterval(iv); mpInboxReq={running:false,status:''};
+          await mpLoad(); showToast(x&&x.status==='done'?'Replies checked: '+(x.summary||'done'):(x&&x.error?'Reply check failed: '+x.error:'Reply check timed out. Is your Mac on?'),x&&x.status==='done'?'success':'error'); mpRefresh(); mpDetailRefresh(); }
+      }catch(e){}
+    },5000);
+  }catch(e){ showToast('Could not start reply check: '+String(e).slice(0,100),'error'); }
+}
+var mpDetailId=null;
+function mpDetailRefresh(){ if(mpDetailId!==null) mpOpen(mpDetailId,true); }
+function mpCloseDetail(){ mpDetailId=null; var m=document.getElementById('mp-detail'); if(m) m.remove(); }
+async function mpOpen(id,keepScroll){
+  var l=(mpListings||[]).filter(function(x){return x.id===id;})[0]; if(!l) return;
+  mpDetailId=id;
+  var msgs=[]; try{ msgs=await sbFetch('mp_messages?select=direction,body,seen_at&listing_id=eq.'+encodeURIComponent(l.listing_id)+'&order=id.asc'); }catch(e){}
+  if(l.reply_unread){ l.reply_unread=false; sbFetch('mp_listings?id=eq.'+id,'PATCH',{reply_unread:false}).catch(function(){}); mpRefresh(); }
+  var imgs=(l.images&&l.images.length)?l.images:(l.image_url?[l.image_url]:[]);
+  var old=document.getElementById('mp-detail'); var sc=old?old.querySelector('.mpd-body').scrollTop:0; if(old) old.remove();
+  var el=document.createElement('div'); el.id='mp-detail';
+  el.style.cssText='position:fixed;inset:0;background:rgba(15,23,42,.55);z-index:9999;display:flex;justify-content:flex-end';
+  el.onclick=function(e){ if(e.target===el) mpCloseDetail(); };
+  var g=l.grade||1;
+  var thread=msgs.length?msgs.map(function(m){ var me=m.direction==='out'; return '<div style="display:flex;justify-content:'+(me?'flex-end':'flex-start')+';margin:4px 0"><div style="max-width:80%;padding:7px 11px;border-radius:12px;background:'+(me?'#1877f2':'#e5e7eb')+';color:'+(me?'#fff':'#111')+';font-size:13px;white-space:pre-wrap">'+esc(m.body)+'<div style="font-size:10px;opacity:.7;margin-top:2px">'+mpAgo(m.seen_at)+'</div></div></div>'; }).join(''):'<div style="color:var(--text3);font-size:13px">'+(l.status==='contacted'?'No messages read yet. Click Check replies.':'Not contacted yet.')+'</div>';
+  el.innerHTML='<div class="mpd-body" style="width:min(640px,100%);height:100%;background:var(--surface,#fff);overflow:auto;padding:18px;box-shadow:-8px 0 30px rgba(0,0,0,.25)">'
+   +'<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px"><div><div style="font-size:22px;font-weight:800">'+esc(l.price_text||mpMoney(l.price))+' <span style="font-size:13px;background:#16a34a;color:#fff;border-radius:999px;padding:2px 10px">'+g+'/5</span></div><div style="font-weight:600;margin-top:2px">'+esc(l.title||'')+'</div><div style="font-size:12.5px;color:var(--text3)">'+esc(l.location||'')+' &middot; '+esc(l.listed_text||'')+(l.beds?' &middot; '+l.beds+' bd':'')+(l.baths?' / '+l.baths+' ba':'')+'</div></div><button class="btn btn-secondary btn-sm" onclick="mpCloseDetail()" style="font-weight:800">&#10005; Close</button></div>'
+   +(imgs.length?'<div style="display:flex;gap:6px;overflow-x:auto;margin:12px 0;padding-bottom:4px">'+imgs.map(function(u){return '<img src="'+esc(u)+'" onclick="window.open(this.src,\'_blank\')" style="height:150px;border-radius:8px;flex:none;cursor:zoom-in" loading="lazy">';}).join('')+'</div><div style="font-size:11.5px;color:var(--text3);margin-top:-6px;margin-bottom:8px">'+imgs.length+' of '+(l.photos||imgs.length)+' photos shown. Open on Facebook for all.</div>':'')
+   +'<div style="display:flex;gap:6px;flex-wrap:wrap;margin:8px 0"><button class="btn btn-primary btn-sm" onclick="mpMessage('+l.id+')" style="font-weight:700">&#128172; Message seller</button><button class="btn btn-secondary btn-sm" onclick="mpSetStatus('+l.id+',\'contacted\');setTimeout(mpDetailRefresh,400)">&#10003; Mark contacted</button><a class="btn btn-secondary btn-sm" href="'+esc(l.url||'#')+'" target="_blank" rel="noopener">Open on Facebook</a><button class="btn btn-secondary btn-sm" onclick="mpSetStatus('+l.id+',\'skip\');mpCloseDetail()">Skip</button></div>'
+   +(l.seller_name?'<div style="font-size:13px"><b>Seller:</b> '+(l.seller_url?'<a href="'+esc(l.seller_url)+'" target="_blank" rel="noopener">'+esc(l.seller_name)+'</a>':esc(l.seller_name))+(l.contacted_by?' &middot; contacted by '+esc(l.contacted_by)+' '+mpAgo(l.contacted_at):'')+'</div>':'')
+   +((l.phones&&l.phones.length)||(l.reply_phones&&l.reply_phones.length)?'<div style="margin-top:6px;font-size:14px">&#128222; '+[].concat(l.phones||[],l.reply_phones||[]).filter(function(v,i,a){return a.indexOf(v)===i;}).map(function(p){return '<a href="tel:'+esc(p.replace(/[^0-9]/g,''))+'" style="font-weight:800">'+esc(p)+'</a>';}).join(', ')+'</div>':'')
+   +(l.reasons&&l.reasons.length?'<div style="font-size:12px;color:var(--text3);margin-top:6px">Why this grade: '+esc(l.reasons.join(' · '))+'</div>':'')
+   +'<h4 style="margin:14px 0 4px">Description</h4><div style="font-size:13.5px;white-space:pre-wrap;line-height:1.45">'+esc(l.description||'(none)')+'</div>'
+   +'<h4 style="margin:16px 0 4px;display:flex;justify-content:space-between;align-items:center">Conversation <button class="btn btn-secondary btn-sm" '+(mpInboxReq.running?'disabled':'')+' onclick="mpCheckReplies()">'+(mpInboxReq.running?'&#9203; Checking&hellip;':'&#128260; Check replies now')+'</button></h4>'
+   +'<div style="background:#f8fafc;border:1px solid var(--border,#e2e8f0);border-radius:10px;padding:10px">'+thread+'</div>'
+   +'<div style="font-size:11.5px;color:var(--text3);margin-top:6px">Replies are read from Facebook automatically a few times a day. Send your answers on Facebook so it sees a real person.</div></div>';
+  document.body.appendChild(el);
+  if(keepScroll) el.querySelector('.mpd-body').scrollTop=sc;
+}
 function mpRefresh(){ if(activeSection==='fb') renderFBSection(); }
 function mpMoney(n){ return n==null?'':'$'+Number(n).toLocaleString(); }
 function mpAgo(t){ if(!t) return ''; var m=Math.round((Date.now()-new Date(t).getTime())/60000); return m<60?m+'m ago':m<1440?Math.round(m/60)+'h ago':Math.round(m/1440)+'d ago'; }
@@ -11030,18 +11074,20 @@ function mpCard(l){
   var stars='&#9733;'.repeat(g)+'&#9734;'.repeat(5-g);
   var st = l.status==='contacted' ? '<span style="background:#dbeafe;color:#1e40af;border-radius:6px;padding:1px 7px;font-size:11px;font-weight:700">Contacted'+(l.contacted_by?' by '+esc(l.contacted_by):'')+' '+mpAgo(l.contacted_at)+'</span>' : '';
   return '<div style="border:1px solid var(--border,#e2e8f0);border-radius:10px;padding:12px;background:var(--surface,#fff);display:flex;gap:12px">'
-   +(l.image_url?'<img src="'+esc(l.image_url)+'" style="width:96px;height:96px;object-fit:cover;border-radius:8px;flex:none" loading="lazy">':'')
+   +(l.image_url?'<img onclick="mpOpen('+l.id+')" src="'+esc(l.image_url)+'" style="width:96px;height:96px;object-fit:cover;border-radius:8px;flex:none;cursor:pointer" loading="lazy">':'')
    +'<div style="flex:1;min-width:0">'
    +'<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><b style="font-size:15px">'+esc(l.price_text||mpMoney(l.price))+'</b>'+drop
    +'<span title="Grade '+g+' of 5 (score '+l.score+')" style="background:'+sc+';color:#fff;border-radius:999px;padding:1px 10px;font-size:12px;font-weight:800">'+(l.hot?'&#128293; ':'')+stars+' '+g+'/5</span>'+st
    +'<span style="font-size:11.5px;color:var(--text3)">'+esc(l.listed_text||'')+(l.city_id?' &middot; '+esc(mpCityName(l.city_id)):'')+' &middot; found '+mpAgo(l.first_seen)+'</span></div>'
-   +'<div style="margin-top:3px">'+esc(l.title||'')+' <span style="color:var(--text3)">'+esc(l.location||'')+'</span></div>'
+   +'<div style="margin-top:3px"><a href="#" onclick="mpOpen('+l.id+');return false" style="color:inherit;font-weight:600;text-decoration:underline dotted">'+esc(l.title||'')+'</a> <span style="color:var(--text3)">'+esc(l.location||'')+'</span></div>'
+   +(l.replied?'<div style="margin-top:4px;padding:5px 8px;border-radius:6px;background:'+(l.reply_unread?'#fef9c3':'#f1f5f9')+';font-size:12.5px">&#128172; <b>'+(l.reply_unread?'New reply':'Replied')+'</b> '+mpAgo(l.last_reply_at)+': '+esc((l.last_reply||'').slice(0,140))+'</div>':'')
    +(l.seller_name?'<div style="font-size:12px;color:var(--text3)">Seller: '+(l.seller_url?'<a href="'+esc(l.seller_url)+'" target="_blank" rel="noopener">'+esc(l.seller_name)+'</a>':esc(l.seller_name))+'</div>':'')
    +(l.photos?'<div style="font-size:11.5px;color:var(--text3);margin-top:2px">&#128247; '+l.photos+' photo'+(l.photos>1?'s':'')+'</div>':'')
    +(l.phones&&l.phones.length?'<div style="margin-top:4px;font-size:13px">&#128222; <b>Phone in listing:</b> '+l.phones.map(function(p){return '<a href="tel:'+esc(p.replace(/[^0-9]/g,''))+'" style="font-weight:700">'+esc(p)+'</a>';}).join(', ')+'</div>':'')
    +(l.reasons&&l.reasons.length?'<div style="font-size:11.5px;color:var(--text3);margin-top:2px">'+esc(l.reasons.join(' · '))+'</div>':'')
    +(l.description?'<div style="font-size:12.5px;margin-top:6px;max-height:54px;overflow:hidden;color:var(--text2,#475569)">'+esc(l.description.slice(0,260))+'</div>':'')
    +'<div style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap">'
+   +'<button class="btn btn-secondary btn-sm" onclick="mpOpen('+l.id+')" style="font-weight:700">&#128196; Details'+(l.replied?' &amp; replies':'')+'</button>'
    +'<button class="btn btn-primary btn-sm" onclick="mpMessage('+l.id+')" style="font-weight:700">&#128172; Message seller</button>'
    +'<button class="btn btn-secondary btn-sm" onclick="mpSetStatus('+l.id+',\'contacted\')">&#10003; Mark contacted</button>'
    +'<a class="btn btn-secondary btn-sm" href="'+esc(l.url||'#')+'" target="_blank" rel="noopener">Open listing</a>'
@@ -11149,7 +11195,7 @@ function mpBodyHTML(){
   var f={ best:function(l){return (l.grade||1)>=4&&l.status==='new';}, phone:function(l){return l.phones&&l.phones.length&&l.status!=='skip';}, 'new':function(l){return l.status==='new';}, contacted:function(l){return l.status==='contacted';}, skip:function(l){return l.status==='skip';}, all:function(){return true;} };
   var cnt=function(k){ return all.filter(f[k]).length; };
   var tab=function(k,lb){ return '<button class="btn btn-sm '+(mpFilter===k?'btn-primary':'btn-secondary')+'" onclick="mpFilter=\''+k+'\';mpRefresh()">'+lb+' ('+cnt(k)+')</button>'; };
-  var rows=all.filter(f[mpFilter]).slice(0,150).map(mpCard).join('');
+  var sel=all.filter(f[mpFilter]); if(mpFilter==='contacted') sel=sel.slice().sort(function(a,b){ return (b.reply_unread?2:0)+(b.replied?1:0)-((a.reply_unread?2:0)+(a.replied?1:0)); }); var rows=sel.slice(0,150).map(mpCard).join('');
   var last = (mpReq && !mpScan.running && !mpScan.summary && !mpScan.error) ? '<span style="font-size:11.5px;color:var(--text3);margin-left:8px">Last scan: '+esc(mpReq.status)+(mpReq.summary?' &middot; '+esc(mpReq.summary):'')+(mpReq.error?' &middot; '+esc(mpReq.error):'')+' &middot; '+mpAgo(mpReq.requested_at)+'</span>' : '';
   return '<div style="border:2px solid #1877f2;border-radius:12px;padding:14px;margin:14px 0;background:var(--surface,#fff)">'
    +'<div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:flex-start"><div><h3 style="margin:0">&#127968; Marketplace Leads <span style="font-size:12px;font-weight:600;color:var(--text3)">graded 1&ndash;5 &middot; only 4&ndash;5 shown by default</span></h3>'
@@ -11159,7 +11205,7 @@ function mpBodyHTML(){
    +'<button class="btn btn-secondary btn-sm" onclick="mpOpenCfg=!mpOpenCfg;mpRefresh()" style="font-weight:700">&#9881; Filters &amp; cities</button>'+last+'</div></div>'
    +mpScanBannerHTML()
    +(mpOpenCfg?'<div style="margin-top:10px">'+mpCfgHTML()+'</div>':'')
-   +'<div style="display:flex;gap:6px;flex-wrap:wrap;margin:12px 0">'+tab('best','&#11088; Best 4&ndash;5')+tab('phone','&#128222; Has phone')+tab('new','All new')+tab('contacted','Contacted')+tab('skip','Skipped')+tab('all','Everything')+'</div>'
+   +'<div style="display:flex;gap:6px;flex-wrap:wrap;margin:12px 0">'+tab('best','&#11088; Best 4&ndash;5')+tab('phone','&#128222; Has phone')+tab('new','All new')+tab('contacted','Contacted')+mpUnreadBadge()+tab('skip','Skipped')+tab('all','Everything')+'</div>'
    +(rows?'<div style="display:flex;flex-direction:column;gap:10px">'+rows+'</div>':'<div class="empty"><div class="empty-icon">&#127968;</div><h3>'+(mpListings===null?'Loading&hellip;':'No 4&ndash;5 graded leads yet. Click Scan Marketplace now, or wait for the daily run.')+'</h3></div>')
    +'</div>';
 }
