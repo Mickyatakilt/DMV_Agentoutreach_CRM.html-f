@@ -11212,6 +11212,7 @@ function mpTrack(id, startedAt){
   var poll=async function(){
     try{
       var r=await sbFetch('mp_scan_requests?select=status,summary,error&id=eq.'+id);
+      try{ var ws=await sbFetch('fb_worker_status?select=last_seen,host,paused&id=eq.1'); if(ws&&ws[0]) fbWorker=ws[0]; }catch(e){}
       var row=r&&r[0]; if(!row) return;
       var changed = row.status!==mpScan.status; mpScan.status=row.status;
       if(row.status==='done'||row.status==='error'){
@@ -11231,7 +11232,7 @@ function mpElapsed(){ var t=Math.max(0,Math.round((Date.now()-mpScan.startedAt)/
 function mpScanBannerHTML(){
   var st=mpScan, box=function(bg,bd,tx,h){ return '<div style="margin-top:10px;padding:10px 12px;border-radius:8px;background:'+bg+';border:1px solid '+bd+';color:'+tx+';font-size:13px">'+h+'</div>'; };
   if(st.running){
-    var online=fbWorkerOnline();
+    var online=fbWorkerOnline() || (Date.now()-st.startedAt)<60000;
     if(st.status==='running') return box('#eff6ff','#93c5fd','#1e3a8a','&#128260; <b>Scanning Facebook Marketplace now&hellip;</b> <span id="mp-elapsed">'+mpElapsed()+'</span> &middot; usually 5&ndash;8 minutes. You can leave this page; results appear here when it finishes.');
     return box(online?'#fffbeb':'#fef2f2',online?'#fcd34d':'#fca5a5',online?'#78350f':'#7f1d1d','&#9203; <b>Queued</b> <span id="mp-elapsed">'+mpElapsed()+'</span> &middot; '+(online?'waiting for your Mac to pick it up (about 20 seconds).':'<b>your Mac looks offline</b>. Turn it on; the scan starts as soon as it is back.'));
   }
