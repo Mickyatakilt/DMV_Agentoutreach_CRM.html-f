@@ -10999,12 +10999,13 @@ async function mpLoad(){
       sbFetch('mp_listings?select=*&order=hot.desc,score.desc,first_seen.desc&limit=400'),
       sbFetch('mp_settings?select=*&id=eq.1'),
       sbFetch('mp_cities?select=*&order=id.asc'),
-      sbFetch('mp_scan_requests?select=status,summary,error,requested_at&order=requested_at.desc&limit=1').catch(function(){ return []; }),
+      sbFetch('mp_scan_requests?select=id,status,summary,error,requested_at,claimed_at&order=requested_at.desc&limit=1').catch(function(){ return []; }),
       sbFetch('fb_worker_status?select=last_seen,host,paused&id=eq.1').catch(function(){ return []; }),
       sbFetch('mp_listings?select=contacted_by&status=eq.contacted&contacted_at=gte.'+encodeURIComponent(mpDayStart())).catch(function(){ return []; })
     ]);
     mpToday = {}; (r[5]||[]).forEach(function(x){ var n=x.contacted_by||'?'; mpToday[n]=(mpToday[n]||0)+1; });
     mpListings = r[0]||[]; mpSettings = (r[1]&&r[1][0])||null; mpCities = r[2]||[]; mpReq = (r[3]&&r[3][0])||null;
+    if(mpReq && !mpScan.running && (mpReq.status==='pending'||mpReq.status==='running') && Date.now()-new Date(mpReq.requested_at).getTime()<20*60000){ mpTrack(mpReq.id, new Date(mpReq.requested_at).getTime()); }
     fbWorker = (r[4]&&r[4][0])||fbWorker;
   } catch(e){ mpListings = mpListings||[]; showToast('Could not load Marketplace: '+String(e).slice(0,120),'error'); }
 }
@@ -11065,10 +11066,48 @@ async function mpSetStatus(id,status){
     mpRefresh();
   }catch(e){ showToast('Could not update: '+String(e).slice(0,120),'error'); }
 }
+var mpScan = { running:false, id:null, status:'', startedAt:0, summary:'', error:'' }, mpPollT = null, mpTickT = null;
+function mpTrack(id, startedAt){
+  mpScan = { running:true, id:id, status:'pending', startedAt:startedAt||Date.now(), summary:'', error:'' };
+  clearInterval(mpPollT); clearInterval(mpTickT);
+  mpTickT = setInterval(function(){ var e=document.getElementById('mp-elapsed'); if(e) e.textContent=mpElapsed(); },1000);
+  var poll=async function(){
+    try{
+      var r=await sbFetch('mp_scan_requests?select=status,summary,error&id=eq.'+id);
+      var row=r&&r[0]; if(!row) return;
+      var changed = row.status!==mpScan.status; mpScan.status=row.status;
+      if(row.status==='done'||row.status==='error'){
+        mpScan.running=false; mpScan.summary=row.summary||''; mpScan.error=row.error||'';
+        clearInterval(mpPollT); clearInterval(mpTickT);
+        await mpLoad();
+        showToast(row.status==='done' ? 'Marketplace scan finished: '+(row.summary||'done') : 'Marketplace scan failed: '+(row.error||'unknown'), row.status==='done'?'success':'error');
+        mpRefresh(); return;
+      }
+      if(Date.now()-mpScan.startedAt>20*60000){ mpScan.running=false; mpScan.error='Taking too long. Check that your Mac is on.'; clearInterval(mpPollT); clearInterval(mpTickT); }
+      if(changed || true) mpRefresh();
+    }catch(e){}
+  };
+  mpPollT = setInterval(poll, 5000); poll();
+}
+function mpElapsed(){ var t=Math.max(0,Math.round((Date.now()-mpScan.startedAt)/1000)); return Math.floor(t/60)+':'+('0'+(t%60)).slice(-2); }
+function mpScanBannerHTML(){
+  var st=mpScan, box=function(bg,bd,tx,h){ return '<div style="margin-top:10px;padding:10px 12px;border-radius:8px;background:'+bg+';border:1px solid '+bd+';color:'+tx+';font-size:13px">'+h+'</div>'; };
+  if(st.running){
+    var online=fbWorkerOnline();
+    if(st.status==='running') return box('#eff6ff','#93c5fd','#1e3a8a','&#128260; <b>Scanning Facebook Marketplace now&hellip;</b> <span id="mp-elapsed">'+mpElapsed()+'</span> &middot; usually 5&ndash;8 minutes. You can leave this page; results appear here when it finishes.');
+    return box(online?'#fffbeb':'#fef2f2',online?'#fcd34d':'#fca5a5',online?'#78350f':'#7f1d1d','&#9203; <b>Queued</b> <span id="mp-elapsed">'+mpElapsed()+'</span> &middot; '+(online?'waiting for your Mac to pick it up (about 20 seconds).':'<b>your Mac looks offline</b>. Turn it on; the scan starts as soon as it is back.'));
+  }
+  if(st.error) return box('#fef2f2','#fca5a5','#7f1d1d','&#10060; <b>Scan problem:</b> '+esc(st.error));
+  if(st.summary) return box('#f0fdf4','#86efac','#14532d','&#9989; <b>Scan finished:</b> '+esc(st.summary));
+  return '';
+}
 async function mpScanNow(){
-  try{ await sbFetch('mp_scan_requests','POST',[{requested_by:(currentUser&&currentUser.name)||'CRM',params:{},status:'pending'}]);
-    showToast('Marketplace scan queued. A team computer running the scraper picks it up within about 20 seconds (needs the green online pill).','success');
-    setTimeout(function(){ mpLoad().then(mpRefresh); },25000);
+  if(mpScan.running) return;
+  try{
+    var rows=await sbFetch('mp_scan_requests','POST',[{requested_by:(currentUser&&currentUser.name)||'CRM',params:{},status:'pending'}]);
+    var id=rows&&rows[0]&&rows[0].id;
+    if(!id){ showToast('Scan queued, but I could not track it. Reload in a minute.','error'); return; }
+    mpTrack(id, Date.now()); mpRefresh();
   }catch(e){ showToast('Could not queue scan: '+String(e).slice(0,120),'error'); }
 }
 function mpList(v){ return String(v||'').split(/[\n,]/).map(function(s){return s.trim();}).filter(Boolean); }
@@ -11111,13 +11150,14 @@ function mpBodyHTML(){
   var cnt=function(k){ return all.filter(f[k]).length; };
   var tab=function(k,lb){ return '<button class="btn btn-sm '+(mpFilter===k?'btn-primary':'btn-secondary')+'" onclick="mpFilter=\''+k+'\';mpRefresh()">'+lb+' ('+cnt(k)+')</button>'; };
   var rows=all.filter(f[mpFilter]).slice(0,150).map(mpCard).join('');
-  var last = mpReq ? '<span style="font-size:11.5px;color:var(--text3);margin-left:8px">Last scan: '+esc(mpReq.status)+(mpReq.summary?' &middot; '+esc(mpReq.summary):'')+(mpReq.error?' &middot; '+esc(mpReq.error):'')+' &middot; '+mpAgo(mpReq.requested_at)+'</span>' : '';
+  var last = (mpReq && !mpScan.running && !mpScan.summary && !mpScan.error) ? '<span style="font-size:11.5px;color:var(--text3);margin-left:8px">Last scan: '+esc(mpReq.status)+(mpReq.summary?' &middot; '+esc(mpReq.summary):'')+(mpReq.error?' &middot; '+esc(mpReq.error):'')+' &middot; '+mpAgo(mpReq.requested_at)+'</span>' : '';
   return '<div style="border:2px solid #1877f2;border-radius:12px;padding:14px;margin:14px 0;background:var(--surface,#fff)">'
    +'<div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:flex-start"><div><h3 style="margin:0">&#127968; Marketplace Leads <span style="font-size:12px;font-weight:600;color:var(--text3)">graded 1&ndash;5 &middot; only 4&ndash;5 shown by default</span></h3>'
    +'<p style="margin:4px 0 0;font-size:12.5px;color:var(--text3)">Homes for sale from Facebook Marketplace (Washington DC area). 5 = rehab + strong seller signals, 4 = rehab or very motivated. You press Send yourself so Facebook sees a normal person.</p></div>'
    +'<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">'+mpCounterHTML()
-   +'<button class="btn btn-sm" onclick="mpScanNow()" style="font-weight:700;background:#1877f2;color:#fff;border-color:#1877f2">&#9889; Scan Marketplace now</button>'
+   +'<button class="btn btn-sm" '+(mpScan.running?'disabled':'')+' onclick="mpScanNow()" style="font-weight:700;background:#1877f2;color:#fff;border-color:#1877f2'+(mpScan.running?';opacity:.6;cursor:default':'')+'">'+(mpScan.running?'&#9203; Scanning&hellip;':'&#9889; Scan Marketplace now')+'</button>'
    +'<button class="btn btn-secondary btn-sm" onclick="mpOpenCfg=!mpOpenCfg;mpRefresh()" style="font-weight:700">&#9881; Filters &amp; cities</button>'+last+'</div></div>'
+   +mpScanBannerHTML()
    +(mpOpenCfg?'<div style="margin-top:10px">'+mpCfgHTML()+'</div>':'')
    +'<div style="display:flex;gap:6px;flex-wrap:wrap;margin:12px 0">'+tab('best','&#11088; Best 4&ndash;5')+tab('phone','&#128222; Has phone')+tab('new','All new')+tab('contacted','Contacted')+tab('skip','Skipped')+tab('all','Everything')+'</div>'
    +(rows?'<div style="display:flex;flex-direction:column;gap:10px">'+rows+'</div>':'<div class="empty"><div class="empty-icon">&#127968;</div><h3>'+(mpListings===null?'Loading&hellip;':'No 4&ndash;5 graded leads yet. Click Scan Marketplace now, or wait for the daily run.')+'</h3></div>')
