@@ -10986,6 +10986,144 @@ var fbScanTimer = null;
 var FB_ONLINE_MS = 90*1000; // heartbeat fresher than this => Mac is online
 var FB_SCRAPE_NOW_FN = SUPABASE_URL + '/functions/v1/fb-scrape-now';
 
+// ============================================================================
+// MARKETPLACE LEAD FINDER (left-sidebar "Marketplace")
+// Listings scraped from Facebook Marketplace Home Sales by the team's logged-in
+// Chrome worker (mp-worker). Rules-scored; Hot = worth a message. Sellers are
+// messaged by a HUMAN: the button copies the first message and opens the listing.
+// ============================================================================
+var mpToday = {}, mpListings = null, mpSettings = null, mpCities = [], mpReq = null, mpFilter = 'best', mpOpenCfg = false;
+async function mpLoad(){
+  try {
+    var r = await Promise.all([
+      sbFetch('mp_listings?select=*&order=hot.desc,score.desc,first_seen.desc&limit=400'),
+      sbFetch('mp_settings?select=*&id=eq.1'),
+      sbFetch('mp_cities?select=*&order=id.asc'),
+      sbFetch('mp_scan_requests?select=status,summary,error,requested_at&order=requested_at.desc&limit=1').catch(function(){ return []; }),
+      sbFetch('fb_worker_status?select=last_seen,host,paused&id=eq.1').catch(function(){ return []; }),
+      sbFetch('mp_listings?select=contacted_by&status=eq.contacted&contacted_at=gte.'+encodeURIComponent(mpDayStart())).catch(function(){ return []; })
+    ]);
+    mpToday = {}; (r[5]||[]).forEach(function(x){ var n=x.contacted_by||'?'; mpToday[n]=(mpToday[n]||0)+1; });
+    mpListings = r[0]||[]; mpSettings = (r[1]&&r[1][0])||null; mpCities = r[2]||[]; mpReq = (r[3]&&r[3][0])||null;
+    fbWorker = (r[4]&&r[4][0])||fbWorker;
+  } catch(e){ mpListings = mpListings||[]; showToast('Could not load Marketplace: '+String(e).slice(0,120),'error'); }
+}
+function mpDayStart(){ var d=new Date(); d.setHours(0,0,0,0); return d.toISOString(); }
+function mpMyName(){ return (currentUser&&currentUser.name)||'CRM'; }
+function mpLimit(){ return (mpSettings&&mpSettings.daily_limit)||12; }
+// Counts "Mark contacted" clicks today per person (a proxy for first messages sent).
+function mpCounterHTML(){
+  var me=mpToday[mpMyName()]||0, lim=mpLimit();
+  var col = me>=lim ? '#dc2626' : me>=lim-3 ? '#d97706' : '#16a34a';
+  var others=Object.keys(mpToday).filter(function(n){return n!==mpMyName();}).map(function(n){return esc(n)+' '+mpToday[n];}).join(' &middot; ');
+  return '<span title="Contacted today (counts Mark contacted clicks). Keep each Facebook account under the limit to avoid spam blocks." style="display:inline-flex;align-items:center;gap:6px;border:1px solid '+col+';color:'+col+';border-radius:999px;padding:3px 10px;font-size:12px;font-weight:800">&#128172; You today: '+me+' / '+lim+'</span>'
+    +(others?'<span style="font-size:11.5px;color:var(--text3)">Team today: '+others+'</span>':'');
+}
+function mpRefresh(){ if(activeSection==='fb') renderFBSection(); }
+function mpMoney(n){ return n==null?'':'$'+Number(n).toLocaleString(); }
+function mpAgo(t){ if(!t) return ''; var m=Math.round((Date.now()-new Date(t).getTime())/60000); return m<60?m+'m ago':m<1440?Math.round(m/60)+'h ago':Math.round(m/1440)+'d ago'; }
+function mpCityName(id){ var c=mpCities.filter(function(x){return x.id===id;})[0]; return c?c.name:''; }
+function mpCard(l){
+  var drop = (l.price_prev!=null && l.price!=null && Number(l.price)<Number(l.price_prev)) ? ' <span style="color:#16a34a;font-weight:700">&#9660; was '+mpMoney(l.price_prev)+'</span>' : '';
+  var g=l.grade||1, sc = g>=5 ? '#15803d' : g>=4 ? '#16a34a' : g>=3 ? '#d97706' : '#94a3b8';
+  var stars='&#9733;'.repeat(g)+'&#9734;'.repeat(5-g);
+  var st = l.status==='contacted' ? '<span style="background:#dbeafe;color:#1e40af;border-radius:6px;padding:1px 7px;font-size:11px;font-weight:700">Contacted'+(l.contacted_by?' by '+esc(l.contacted_by):'')+' '+mpAgo(l.contacted_at)+'</span>' : '';
+  return '<div style="border:1px solid var(--border,#e2e8f0);border-radius:10px;padding:12px;background:var(--surface,#fff);display:flex;gap:12px">'
+   +(l.image_url?'<img src="'+esc(l.image_url)+'" style="width:96px;height:96px;object-fit:cover;border-radius:8px;flex:none" loading="lazy">':'')
+   +'<div style="flex:1;min-width:0">'
+   +'<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><b style="font-size:15px">'+esc(l.price_text||mpMoney(l.price))+'</b>'+drop
+   +'<span title="Grade '+g+' of 5 (score '+l.score+')" style="background:'+sc+';color:#fff;border-radius:999px;padding:1px 10px;font-size:12px;font-weight:800">'+(l.hot?'&#128293; ':'')+stars+' '+g+'/5</span>'+st
+   +'<span style="font-size:11.5px;color:var(--text3)">'+esc(l.listed_text||'')+(l.city_id?' &middot; '+esc(mpCityName(l.city_id)):'')+' &middot; found '+mpAgo(l.first_seen)+'</span></div>'
+   +'<div style="margin-top:3px">'+esc(l.title||'')+' <span style="color:var(--text3)">'+esc(l.location||'')+'</span></div>'
+   +(l.seller_name?'<div style="font-size:12px;color:var(--text3)">Seller: '+(l.seller_url?'<a href="'+esc(l.seller_url)+'" target="_blank" rel="noopener">'+esc(l.seller_name)+'</a>':esc(l.seller_name))+'</div>':'')
+   +(l.phones&&l.phones.length?'<div style="margin-top:4px;font-size:13px">&#128222; <b>Phone in listing:</b> '+l.phones.map(function(p){return '<a href="tel:'+esc(p.replace(/[^0-9]/g,''))+'" style="font-weight:700">'+esc(p)+'</a>';}).join(', ')+'</div>':'')
+   +(l.reasons&&l.reasons.length?'<div style="font-size:11.5px;color:var(--text3);margin-top:2px">'+esc(l.reasons.join(' · '))+'</div>':'')
+   +(l.description?'<div style="font-size:12.5px;margin-top:6px;max-height:54px;overflow:hidden;color:var(--text2,#475569)">'+esc(l.description.slice(0,260))+'</div>':'')
+   +'<div style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap">'
+   +'<button class="btn btn-primary btn-sm" onclick="mpMessage('+l.id+')" style="font-weight:700">&#128172; Message seller</button>'
+   +'<button class="btn btn-secondary btn-sm" onclick="mpSetStatus('+l.id+',\'contacted\')">&#10003; Mark contacted</button>'
+   +'<a class="btn btn-secondary btn-sm" href="'+esc(l.url||'#')+'" target="_blank" rel="noopener">Open listing</a>'
+   +'<button class="btn btn-secondary btn-sm" onclick="mpSetStatus('+l.id+',\'skip\')">Skip</button>'
+   +'</div></div></div>';
+}
+function mpMessage(id){
+  var l=(mpListings||[]).filter(function(x){return x.id===id;})[0]; if(!l) return;
+  var me=mpToday[mpMyName()]||0;
+  if(me>=mpLimit() && !confirm('You have already contacted '+me+' sellers today (limit '+mpLimit()+'). Sending more raises the chance Facebook blocks your account. Message anyway?')) return;
+  var msg = (mpSettings&&mpSettings.first_message)||'Hi, is this home still available?';
+  var done=function(){ showToast('Message copied. Paste it in the Marketplace chat and press Send, then click Mark contacted.','success'); };
+  try{ navigator.clipboard.writeText(msg).then(done, done); }catch(e){ done(); }
+  window.open(l.url,'_blank','noopener');
+}
+async function mpSetStatus(id,status){
+  var patch={status:status};
+  if(status==='contacted'){ patch.contacted_by=(currentUser&&currentUser.name)||'CRM'; patch.contacted_at=new Date().toISOString(); }
+  try{ await sbFetch('mp_listings?id=eq.'+id,'PATCH',patch);
+    mpListings.forEach(function(x){ if(x.id===id){ for(var k in patch) x[k]=patch[k]; } });
+    if(status==='contacted'){ mpToday[mpMyName()]=(mpToday[mpMyName()]||0)+1; var me=mpToday[mpMyName()]; if(me===mpLimit()-2) showToast('2 more and you reach today\'s safe limit ('+mpLimit()+') for this Facebook account.','error'); else if(me>=mpLimit()) showToast('Daily limit reached ('+mpLimit()+'). Stop messaging from this account today.','error'); }
+    mpRefresh();
+  }catch(e){ showToast('Could not update: '+String(e).slice(0,120),'error'); }
+}
+async function mpScanNow(){
+  try{ await sbFetch('mp_scan_requests','POST',[{requested_by:(currentUser&&currentUser.name)||'CRM',params:{},status:'pending'}]);
+    showToast('Marketplace scan queued. A team computer running the scraper picks it up within about 20 seconds (needs the green online pill).','success');
+    setTimeout(function(){ mpLoad().then(mpRefresh); },25000);
+  }catch(e){ showToast('Could not queue scan: '+String(e).slice(0,120),'error'); }
+}
+function mpList(v){ return String(v||'').split(/[\n,]/).map(function(s){return s.trim();}).filter(Boolean); }
+async function mpSaveSettings(){
+  var g=function(i){return document.getElementById(i).value;};
+  var patch={ min_price:parseInt(g('mp-minp'),10)||0, max_price:parseInt(g('mp-maxp'),10)||0, min_beds:parseInt(g('mp-beds'),10)||0,
+    max_days_listed:parseInt(g('mp-days'),10)||3, hot_score:parseInt(g('mp-hot'),10)||55, max_details_per_run:parseInt(g('mp-det'),10)||25, daily_limit:parseInt(g('mp-lim'),10)||12,
+    rehab_keywords:mpList(g('mp-reh')), include_keywords:mpList(g('mp-inc')), exclude_keywords:mpList(g('mp-exc')), first_message:g('mp-msg').trim()||'Hi, is this home still available?',
+    paused:document.getElementById('mp-paused').checked, updated_at:new Date().toISOString() };
+  try{ await sbFetch('mp_settings?id=eq.1','PATCH',patch); showToast('Marketplace filters saved (new scans use them).','success'); await mpLoad(); mpRefresh(); }
+  catch(e){ showToast('Could not save: '+String(e).slice(0,120),'error'); }
+}
+async function mpToggleCity(id,on){ try{ await sbFetch('mp_cities?id=eq.'+id,'PATCH',{active:on}); await mpLoad(); mpRefresh(); }catch(e){ showToast('Could not update city','error'); } }
+async function mpAddCity(){
+  var name=(document.getElementById('mp-cname').value||'').trim(), slug=(document.getElementById('mp-cslug').value||'').trim().toLowerCase().replace(/[^a-z0-9_-]/g,'');
+  if(!name||!slug){ showToast('Enter a city name and its Marketplace slug (the word after /marketplace/ in the web address).','error'); return; }
+  try{ await sbFetch('mp_cities','POST',[{name:name,slug:slug}]); await mpLoad(); mpRefresh(); }catch(e){ showToast('Could not add city','error'); }
+}
+function mpCfgHTML(){
+  var s=mpSettings; if(!s) return '';
+  var inp=function(id,v,w){ return '<input id="'+id+'" value="'+esc(v)+'" style="width:'+(w||90)+'px;padding:5px 7px;border:1px solid var(--border,#cbd5e1);border-radius:6px">'; };
+  var cities=mpCities.map(function(c){ return '<label style="display:inline-flex;gap:5px;align-items:center;margin:2px 12px 2px 0;font-size:12.5px"><input type="checkbox" '+(c.active?'checked':'')+' onchange="mpToggleCity('+c.id+',this.checked)"> '+esc(c.name)+' <span style="color:var(--text3)">/'+esc(c.slug)+(c.last_used?' &middot; last '+esc(c.last_used):'')+'</span></label>'; }).join('');
+  return '<div style="border:1px solid var(--border,#e2e8f0);border-radius:10px;padding:12px;margin-bottom:14px;background:var(--surface,#fff)">'
+   +'<div style="display:flex;gap:14px;flex-wrap:wrap;align-items:center;font-size:12.5px">'
+   +'<span>Price '+inp('mp-minp',s.min_price)+' to '+inp('mp-maxp',s.max_price)+'</span><span>Min beds '+inp('mp-beds',s.min_beds,50)+'</span>'
+   +'<span>Listed within (days) '+inp('mp-days',s.max_days_listed,50)+'</span><span>Hot at score '+inp('mp-hot',s.hot_score,50)+'</span><span>Detail pages / run '+inp('mp-det',s.max_details_per_run,50)+'</span><span>Messages / person / day '+inp('mp-lim',s.daily_limit||12,50)+'</span>'
+   +'<label><input type="checkbox" id="mp-paused" '+(s.paused?'checked':'')+'> Pause Marketplace scraping</label></div>'
+   +'<div style="margin-top:8px;font-size:12.5px"><b>Rehab words</b> (any match = HOT)<br><textarea id="mp-reh" rows="2" style="width:100%;padding:6px;border:1px solid var(--border,#cbd5e1);border-radius:6px">'+esc((s.rehab_keywords||[]).join(', '))+'</textarea></div>'
+   +'<div style="margin-top:6px;font-size:12.5px">Motivation words (boost score)<br><textarea id="mp-inc" rows="2" style="width:100%;padding:6px;border:1px solid var(--border,#cbd5e1);border-radius:6px">'+esc((s.include_keywords||[]).join(', '))+'</textarea></div>'
+   +'<div style="margin-top:6px;font-size:12.5px">Skip words (agents, builders, rentals)<br><textarea id="mp-exc" rows="2" style="width:100%;padding:6px;border:1px solid var(--border,#cbd5e1);border-radius:6px">'+esc((s.exclude_keywords||[]).join(', '))+'</textarea></div>'
+   +'<div style="margin-top:6px;font-size:12.5px">First message (copied when you click Message seller)<br><textarea id="mp-msg" rows="2" style="width:100%;padding:6px;border:1px solid var(--border,#cbd5e1);border-radius:6px">'+esc(s.first_message)+'</textarea></div>'
+   +'<div style="margin-top:8px;font-size:12.5px"><b>Cities</b> (one per account per day, rotating)<br>'+cities
+   +'<div style="margin-top:6px">Add: <input id="mp-cname" placeholder="Rockville, MD" style="padding:5px 7px;border:1px solid var(--border,#cbd5e1);border-radius:6px"> <input id="mp-cslug" placeholder="slug e.g. rockville" style="padding:5px 7px;border:1px solid var(--border,#cbd5e1);border-radius:6px"> <button class="btn btn-secondary btn-sm" onclick="mpAddCity()">Add city</button></div></div>'
+   +'<div style="margin-top:10px"><button class="btn btn-primary btn-sm" onclick="mpSaveSettings()" style="font-weight:700">Save filters</button></div></div>';
+}
+function mpBodyHTML(){
+  if(mpListings===null){ mpLoad().then(mpRefresh); }
+  var all=mpListings||[];
+  var f={ best:function(l){return (l.grade||1)>=4&&l.status==='new';}, phone:function(l){return l.phones&&l.phones.length&&l.status!=='skip';}, 'new':function(l){return l.status==='new';}, contacted:function(l){return l.status==='contacted';}, skip:function(l){return l.status==='skip';}, all:function(){return true;} };
+  var cnt=function(k){ return all.filter(f[k]).length; };
+  var tab=function(k,lb){ return '<button class="btn btn-sm '+(mpFilter===k?'btn-primary':'btn-secondary')+'" onclick="mpFilter=\''+k+'\';mpRefresh()">'+lb+' ('+cnt(k)+')</button>'; };
+  var rows=all.filter(f[mpFilter]).slice(0,150).map(mpCard).join('');
+  var last = mpReq ? '<span style="font-size:11.5px;color:var(--text3);margin-left:8px">Last scan: '+esc(mpReq.status)+(mpReq.summary?' &middot; '+esc(mpReq.summary):'')+(mpReq.error?' &middot; '+esc(mpReq.error):'')+' &middot; '+mpAgo(mpReq.requested_at)+'</span>' : '';
+  return '<div style="border:2px solid #1877f2;border-radius:12px;padding:14px;margin:14px 0;background:var(--surface,#fff)">'
+   +'<div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:flex-start"><div><h3 style="margin:0">&#127968; Marketplace Leads <span style="font-size:12px;font-weight:600;color:var(--text3)">graded 1&ndash;5 &middot; only 4&ndash;5 shown by default</span></h3>'
+   +'<p style="margin:4px 0 0;font-size:12.5px;color:var(--text3)">Homes for sale from Facebook Marketplace (Washington DC area). 5 = rehab + strong seller signals, 4 = rehab or very motivated. You press Send yourself so Facebook sees a normal person.</p></div>'
+   +'<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">'+mpCounterHTML()
+   +'<button class="btn btn-sm" onclick="mpScanNow()" style="font-weight:700;background:#1877f2;color:#fff;border-color:#1877f2">&#9889; Scan Marketplace now</button>'
+   +'<button class="btn btn-secondary btn-sm" onclick="mpOpenCfg=!mpOpenCfg;mpRefresh()" style="font-weight:700">&#9881; Filters &amp; cities</button>'+last+'</div></div>'
+   +(mpOpenCfg?'<div style="margin-top:10px">'+mpCfgHTML()+'</div>':'')
+   +'<div style="display:flex;gap:6px;flex-wrap:wrap;margin:12px 0">'+tab('best','&#11088; Best 4&ndash;5')+tab('phone','&#128222; Has phone')+tab('new','All new')+tab('contacted','Contacted')+tab('skip','Skipped')+tab('all','Everything')+'</div>'
+   +(rows?'<div style="display:flex;flex-direction:column;gap:10px">'+rows+'</div>':'<div class="empty"><div class="empty-icon">&#127968;</div><h3>'+(mpListings===null?'Loading&hellip;':'No 4&ndash;5 graded leads yet. Click Scan Marketplace now, or wait for the daily run.')+'</h3></div>')
+   +'</div>';
+}
+function renderMarketplace(){ var host=document.getElementById('section-main'); if(host) host.innerHTML='<div class="lt-wrap">'+mpBodyHTML()+'</div>'; }
+
 function fbIsPaused(){ return !!(fbWorker && fbWorker.paused); }
 // Pause/Resume = fb_worker_status.paused. Enforced server-side (fb-worker, fb-scrape-now), so it covers the Mac, teammates' PCs and the cloud backup.
 async function fbTogglePause(){
@@ -11085,6 +11223,7 @@ function renderFBSection(){
     +'</div>'
     +'<div style="font-size:12px;color:var(--text3);margin-bottom:6px">&#128336; Next automatic run: <b>'+(fbIsPaused()?'paused':'~6:00 AM')+'</b>'+(fbIsPaused()?'':' (your Mac&#8217;s time), daily')+'</div>'
     +(nextUp?'<div style="font-size:12px;color:var(--text3);margin-bottom:12px">Next up: '+nextUp+'&hellip;</div>':'')
+    +mpBodyHTML()
     +fbBotPanelHTML()
     +fbLeadsPanelHTML()
     +fbFilesToolbar(files)
