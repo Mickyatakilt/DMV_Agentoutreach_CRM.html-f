@@ -11297,7 +11297,7 @@ function mpBodyHTML(){
    +'<button class="btn btn-secondary btn-sm" onclick="mpOpenCfg=!mpOpenCfg;mpRefresh()" style="font-weight:700">&#9881; Filters &amp; cities</button>'+last+'</div></div>'
    +mpScanBannerHTML()
    +(mpOpenCfg?'<div style="margin-top:10px">'+mpCfgHTML()+'</div>':'')
-   +'<div style="display:flex;gap:6px;flex-wrap:wrap;margin:12px 0">'+tab('best','&#11088; Best 4&ndash;5')+tab('phone','&#128222; Has phone')+tab('new','All new')+tab('contacted','Contacted')+mpUnreadBadge()+tab('skip','Skipped')+tab('all','Everything')+'</div>'
+   +'<div style="display:flex;gap:6px;flex-wrap:wrap;margin:12px 0">'+tab('best','&#11088; Best 4&ndash;5')+tab('phone','&#128222; Has phone')+tab('new','All new')+tab('contacted','Contacted')+mpUnreadBadge()+'</div>'
    +(rows?'<div style="display:flex;flex-direction:column;gap:10px">'+rows+'</div>':'<div class="empty"><div class="empty-icon">&#127968;</div><h3>'+(mpListings===null?'Loading&hellip;':'No 4&ndash;5 graded leads yet. Click Scan Marketplace now, or wait for the daily run.')+'</h3></div>')
    +'</div>';
 }
