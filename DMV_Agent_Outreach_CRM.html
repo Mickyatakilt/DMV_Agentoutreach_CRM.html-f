@@ -11134,6 +11134,7 @@ async function mpOpen(id,keepScroll){
   if(mpDetailId!==id && !keepScroll) mpPhoto=0;
   mpDetailId=id;
   var msgs=[]; try{ msgs=await sbFetch('mp_messages?select=direction,body,seen_at&listing_id=eq.'+encodeURIComponent(l.listing_id)+'&order=id.asc'); }catch(e){}
+  var ob=null; try{ var orows=await sbFetch('mp_outbox?select=status,error,created_at&listing_id=eq.'+encodeURIComponent(l.listing_id)+'&order=id.desc&limit=1'); ob=orows&&orows[0]; }catch(e){}
   if(l.reply_unread){ l.reply_unread=false; sbFetch('mp_listings?id=eq.'+id,'PATCH',{reply_unread:false}).catch(function(){}); mpRefresh(); }
   var imgs=(l.images&&l.images.length)?l.images:(l.image_url?[l.image_url]:[]);
   var old=document.getElementById('mp-detail'); var sc=old?old.querySelector('.mpd-body').scrollTop:0; if(old) old.remove();
@@ -11150,6 +11151,8 @@ async function mpOpen(id,keepScroll){
    +((l.phones&&l.phones.length)||(l.reply_phones&&l.reply_phones.length)?'<div style="margin-top:6px;font-size:14px">&#128222; '+[].concat(l.phones||[],l.reply_phones||[]).filter(function(v,i,a){return a.indexOf(v)===i;}).map(function(p){return '<a href="tel:'+esc(p.replace(/[^0-9]/g,''))+'" style="font-weight:800">'+esc(p)+'</a>';}).join(', ')+'</div>':'')
    +(l.reasons&&l.reasons.length?'<div style="font-size:12px;color:var(--text3);margin-top:6px">Why this grade: '+esc(l.reasons.join(' · '))+'</div>':'')
    +'<h4 style="margin:14px 0 4px">Description</h4><div style="font-size:13.5px;white-space:pre-wrap;line-height:1.45">'+esc(String(l.description||'(none)').split(/\s*See less\b|\n\s*Getting Around\b/i)[0])+'</div>'
+   +(ob&&(ob.status==='pending'||ob.status==='sending')?'<div style="margin-top:12px;padding:8px 10px;border-radius:8px;background:#fffbeb;border:1px solid #fcd34d;font-size:13px">&#9203; <b>Message approved</b>, waiting for your Mac to send it (1&ndash;6 min).</div>':'')
+   +(ob&&ob.status==='error'?'<div style="margin-top:12px;padding:8px 10px;border-radius:8px;background:#fef2f2;border:1px solid #fca5a5;font-size:13px">&#10060; <b>Last send failed:</b> '+esc(ob.error||'')+'</div>':'')
    +'<h4 style="margin:16px 0 4px;display:flex;justify-content:space-between;align-items:center">Conversation <button class="btn btn-secondary btn-sm" '+(mpInboxReq.running?'disabled':'')+' onclick="mpCheckReplies()">'+(mpInboxReq.running?'&#9203; Checking&hellip;':'&#128260; Check replies now')+'</button></h4>'
    +'<div style="background:#f8fafc;border:1px solid var(--border,#e2e8f0);border-radius:10px;padding:10px">'+thread+'</div>'
    +'<div style="font-size:11.5px;color:var(--text3);margin-top:6px">Replies are read from Facebook automatically a few times a day. Send your answers on Facebook so it sees a real person.</div></div>';
@@ -11186,14 +11189,58 @@ function mpCard(l){
    +'<button class="btn btn-secondary btn-sm" onclick="mpSetStatus('+l.id+',\'skip\')">Skip</button>'
    +'</div></div></div>';
 }
-function mpMessage(id){
+function mpMessage(id){ mpCompose(id); }
+function mpCompose(id){
   var l=(mpListings||[]).filter(function(x){return x.id===id;})[0]; if(!l) return;
-  var me=mpToday[mpMyName()]||0;
-  if(me>=mpLimit() && !confirm('You have already contacted '+me+' sellers today (limit '+mpLimit()+'). Sending more raises the chance Facebook blocks your account. Message anyway?')) return;
-  var msg = (mpSettings&&mpSettings.first_message)||'Hi, is this home still available?';
+  var me=mpToday[mpMyName()]||0, lim=mpLimit();
+  var old=document.getElementById('mp-compose'); if(old) old.remove();
+  var el=document.createElement('div'); el.id='mp-compose';
+  el.style.cssText='position:fixed;inset:0;background:rgba(15,23,42,.6);z-index:10000;display:flex;align-items:center;justify-content:center;padding:16px';
+  el.onclick=function(e){ if(e.target===el) el.remove(); };
+  var msg=(mpSettings&&mpSettings.first_message)||'Hi, is this home still available?';
+  el.innerHTML='<div style="background:var(--surface,#fff);border-radius:14px;max-width:520px;width:100%;padding:18px;box-shadow:0 20px 60px rgba(0,0,0,.4)">'
+   +'<div style="font-weight:800;font-size:16px">Send to '+esc(l.seller_name||'seller')+'</div>'
+   +'<div style="font-size:12.5px;color:var(--text3);margin:2px 0 8px">'+esc(l.price_text||'')+' &middot; '+esc(l.title||'')+'</div>'
+   +'<textarea id="mp-cmsg" rows="5" style="width:100%;padding:8px;border:1px solid var(--border,#cbd5e1);border-radius:8px;font-size:14px">'+esc(msg)+'</textarea>'
+   +'<div style="font-size:12px;margin-top:6px;color:'+(me>=lim?'#dc2626':'var(--text3)')+'">You have sent '+me+' of '+lim+' today. Your Mac sends it from the Facebook account within about 1&ndash;6 minutes (random pauses keep Facebook calm). Nothing goes out until you click Approve.</div>'
+   +'<div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap"><button class="btn btn-primary" onclick="mpApproveSend('+l.id+')" style="font-weight:800">&#10003; Approve &amp; send</button>'
+   +'<button class="btn btn-secondary" onclick="document.getElementById(\'mp-compose\').remove()">Cancel</button>'
+   +'<button class="btn btn-secondary btn-sm" style="margin-left:auto" onclick="mpOpenFB('+l.id+')">Open on Facebook instead</button></div></div>';
+  document.body.appendChild(el); var ta=document.getElementById('mp-cmsg'); if(ta) ta.focus();
+}
+function mpOpenFB(id){
+  var l=(mpListings||[]).filter(function(x){return x.id===id;})[0]; if(!l) return;
+  var ta=document.getElementById('mp-cmsg'); var msg=ta?ta.value:((mpSettings&&mpSettings.first_message)||'');
   var done=function(){ showToast('Message copied. Paste it in the Marketplace chat and press Send, then click Mark contacted.','success'); };
   try{ navigator.clipboard.writeText(msg).then(done, done); }catch(e){ done(); }
   window.open(mpUrl(l.url),'_blank','noopener');
+  var c=document.getElementById('mp-compose'); if(c) c.remove();
+}
+async function mpApproveSend(id){
+  var l=(mpListings||[]).filter(function(x){return x.id===id;})[0]; if(!l) return;
+  var ta=document.getElementById('mp-cmsg'); var body=(ta&&ta.value||'').trim();
+  if(!body){ showToast('Write a message first.','error'); return; }
+  var me=mpToday[mpMyName()]||0;
+  if(me>=mpLimit() && !confirm('You have already sent '+me+' today (limit '+mpLimit()+'). Sending more raises the chance Facebook blocks the account. Send anyway?')) return;
+  try{
+    var rows=await sbFetch('mp_outbox','POST',[{listing_id:l.listing_id,body:body,requested_by:mpMyName(),status:'pending'}]);
+    var oid=rows&&rows[0]&&rows[0].id; var c=document.getElementById('mp-compose'); if(c) c.remove();
+    showToast('Approved. Your Mac will send it within a few minutes. I will tell you when it is sent.','success');
+    if(oid) mpTrackSend(oid, l.id);
+  }catch(e){ showToast('Could not queue the message: '+String(e).slice(0,120),'error'); }
+}
+function mpTrackSend(oid, lid){
+  var t0=Date.now(), iv=setInterval(async function(){
+    try{
+      var r=await sbFetch('mp_outbox?select=status,error&id=eq.'+oid); var x=r&&r[0];
+      if(x&&(x.status==='sent'||x.status==='error'||x.status==='cancelled')||Date.now()-t0>25*60000){
+        clearInterval(iv);
+        if(x&&x.status==='sent'){ await mpLoad(); showToast('Message sent to the seller.','success'); }
+        else if(x&&x.status==='error'){ showToast('Message NOT sent: '+(x.error||'unknown problem')+'. You can use Open on Facebook instead.','error'); }
+        mpRefresh(); mpDetailRefresh();
+      }
+    }catch(e){}
+  },6000);
 }
 async function mpSetStatus(id,status){
   var patch={status:status};
