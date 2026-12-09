@@ -11057,7 +11057,7 @@ var FB_SCRAPE_NOW_FN = SUPABASE_URL + '/functions/v1/fb-scrape-now';
 // Chrome worker (mp-worker). Rules-scored; Hot = worth a message. Sellers are
 // messaged by a HUMAN: the button copies the first message and opens the listing.
 // ============================================================================
-var mpToday = {}, mpListings = null, mpSettings = null, mpCities = [], mpReq = null, mpFilter = 'best', mpOpenCfg = false;
+var mpToday = {}, mpListings = null, mpSettings = null, mpCities = [], mpReq = null, mpLast = null, mpBest3 = 0, mpFilter = 'best', mpOpenCfg = false;
 async function mpLoad(){
   try {
     var r = await Promise.all([
@@ -11066,8 +11066,10 @@ async function mpLoad(){
       sbFetch('mp_cities?select=*&order=id.asc'),
       sbFetch('mp_scan_requests?select=id,status,summary,error,requested_at,claimed_at&order=requested_at.desc&limit=1').catch(function(){ return []; }),
       sbFetch('fb_worker_status?select=last_seen,host,paused&id=eq.1').catch(function(){ return []; }),
-      sbFetch('mp_listings?select=contacted_by&status=eq.contacted&contacted_at=gte.'+encodeURIComponent(mpDayStart())).catch(function(){ return []; })
+      sbFetch('mp_listings?select=contacted_by&status=eq.contacted&contacted_at=gte.'+encodeURIComponent(mpDayStart())).catch(function(){ return []; }),
+      sbFetch('mp_scan_requests?select=id,status,summary,error,requested_by,finished_at,requested_at&status=in.(done,error)&order=requested_at.desc&limit=1').catch(function(){ return []; })
     ]);
+    mpLast = (r[6]&&r[6][0])||null;
     mpToday = {}; (r[5]||[]).forEach(function(x){ var n=x.contacted_by||'?'; mpToday[n]=(mpToday[n]||0)+1; });
     mpListings = r[0]||[]; mpSettings = (r[1]&&r[1][0])||null; mpCities = r[2]||[]; mpReq = (r[3]&&r[3][0])||null;
     if(mpReq && !mpScan.running && (mpReq.status==='pending'||mpReq.status==='running') && Date.now()-new Date(mpReq.requested_at).getTime()<20*60000){ mpTrack(mpReq.id, new Date(mpReq.requested_at).getTime()); }
@@ -11277,6 +11279,32 @@ function mpTrack(id, startedAt){
   mpPollT = setInterval(poll, 5000); poll();
 }
 function mpElapsed(){ var t=Math.max(0,Math.round((Date.now()-mpScan.startedAt)/1000)); return Math.floor(t/60)+':'+('0'+(t%60)).slice(-2); }
+function mpHealthHTML(){
+  var online=fbWorkerOnline(), last=mpLast, now=Date.now();
+  var lastT = last ? new Date(last.finished_at||last.requested_at).getTime() : 0;
+  var hrs = lastT ? (now-lastT)/3600000 : 9999;
+  var bad = !online || (last && last.status==='error') || hrs>30;
+  var why=[];
+  if(!online) why.push('your Mac worker is OFFLINE'+(fbWorker&&fbWorker.last_seen?' (last seen '+mpAgo(fbWorker.last_seen)+')':'')+' &ndash; no scans or sends will run until it is back');
+  if(last && last.status==='error') why.push('the last scan failed: '+esc(String(last.error||'unknown').slice(0,160)));
+  if(hrs>30) why.push(last?'no scan has finished in '+Math.round(hrs)+' hours':'no scan has been recorded yet');
+  var lastTxt = last ? (last.status==='done'?'&#9989; ':'&#10060; ')+mpAgo(last.finished_at||last.requested_at)+' &middot; '+esc(last.summary||last.error||'')+(last.requested_by&&last.requested_by!=='CRM'?' <span style="opacity:.7">('+esc(String(last.requested_by).replace(/ \d+\/\d+$/,''))+')</span>':'') : 'never';
+  return '<div id="mp-health" style="margin-top:10px;padding:10px 12px;border-radius:8px;font-size:13px;background:'+(bad?'#fef2f2':'#f0fdf4')+';border:1px solid '+(bad?'#fca5a5':'#86efac')+';color:'+(bad?'#7f1d1d':'#14532d')+'">'
+   +(bad?'&#9888;&#65039; <b>Scanning may be broken or down:</b> '+why.join('; ')+'.<br>':'&#9989; <b>Scanner is healthy.</b> Mac worker online (seen '+mpAgo(fbWorker&&fbWorker.last_seen)+').<br>')
+   +'<span style="font-size:12px">Last scan: '+lastTxt+' &middot; Next automatic scan: 6:00 AM New York (5 cities, DC every 3rd day)</span></div>';
+}
+async function mpHealthRefresh(){
+  var el=document.getElementById('mp-health'); if(!el) return;
+  try{
+    var r=await Promise.all([
+      sbFetch('fb_worker_status?select=last_seen,host,paused&id=eq.1').catch(function(){return [];}),
+      sbFetch('mp_scan_requests?select=id,status,summary,error,requested_by,finished_at,requested_at&status=in.(done,error)&order=requested_at.desc&limit=1').catch(function(){return [];})
+    ]);
+    if(r[0]&&r[0][0]) fbWorker=r[0][0]; mpLast=(r[1]&&r[1][0])||mpLast;
+    var n=document.createElement('div'); n.innerHTML=mpHealthHTML(); var fresh=n.firstChild; if(fresh&&el.parentNode) el.parentNode.replaceChild(fresh,el);
+  }catch(e){}
+}
+setInterval(mpHealthRefresh, 60000);
 function mpScanBannerHTML(){
   var st=mpScan, box=function(bg,bd,tx,h){ return '<div style="margin-top:10px;padding:10px 12px;border-radius:8px;background:'+bg+';border:1px solid '+bd+';color:'+tx+';font-size:13px">'+h+'</div>'; };
   if(st.running){
@@ -11344,6 +11372,7 @@ function mpBodyHTML(){
    +'<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">'+mpCounterHTML()
    +'<button class="btn btn-sm" '+(mpScan.running?'disabled':'')+' onclick="mpScanNow()" style="font-weight:700;background:#1877f2;color:#fff;border-color:#1877f2'+(mpScan.running?';opacity:.6;cursor:default':'')+'">'+(mpScan.running?'&#9203; Scanning&hellip;':'&#9889; Scan Marketplace now')+'</button>'
    +'<button class="btn btn-secondary btn-sm" onclick="mpOpenCfg=!mpOpenCfg;mpRefresh()" style="font-weight:700">&#9881; Filters &amp; cities</button>'+last+'</div></div>'
+   +mpHealthHTML()
    +mpScanBannerHTML()
    +(mpOpenCfg?'<div style="margin-top:10px">'+mpCfgHTML()+'</div>':'')
    +'<div style="display:flex;gap:6px;flex-wrap:wrap;margin:12px 0">'+tab('best','&#11088; Best 4&ndash;5')+tab('phone','&#128222; Has phone')+tab('new','All new')+tab('contacted','Contacted')+mpUnreadBadge()+'</div>'
