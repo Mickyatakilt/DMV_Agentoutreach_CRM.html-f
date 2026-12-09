@@ -7896,7 +7896,7 @@ async function renderTeamWork(keepData){
     if(!open) return main;
     var logRows = r.clk.length ? r.clk.map(function(c){
       return '<div style="display:flex;justify-content:space-between;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid var(--border,#e5e7eb);font-size:13px;flex-wrap:wrap">'
-        +'<span style="font-weight:600;min-width:80px">'+ltFmtDate(c.workDate)+'</span>'
+        +'<a href="#" title="Click to see this day\'s screenshots" style="font-weight:700;min-width:80px;color:#2563eb;text-decoration:underline;cursor:pointer" onclick="twPickDay(\''+twLocalDay(c.clockIn)+'\');return false">&#128247; '+ltFmtDate(c.workDate)+'</a>'
         +'<span style="color:var(--text3);flex:1">'+twFmtTime(c.clockIn)+' &rarr; '+(c.clockOut?twFmtTime(c.clockOut):'<i>still on the clock</i>')+(c.breaks&&c.breaks.length?' <span style="font-size:11px">&middot; '+twFmtDur(twBreakMs(c))+' break</span>':'')+(c.editedAt?' <span style="font-size:10px;color:#b45309">&#9998; edited</span>':'')+'</span>'
         +'<span style="font-weight:700">'+twFmtDur(twClockMs(c))+'</span>'
         +'<button class="btn btn-secondary btn-sm" style="padding:2px 8px" onclick="twOpenClockEdit('+c.id+')">&#9998;</button></div>';
@@ -8048,6 +8048,7 @@ async function twWorkerFetch(path, opt){
 function twShotsRowHTML(uid){
   return '<tr><td colspan="6" style="padding:4px 16px 16px 28px;border-bottom:1px solid var(--border,#e5e7eb);background:var(--bg2,#f8fafc)"><div class="tw-shots" data-uid="'+esc(uid)+'"><div style="color:var(--text4);font-size:13px;padding:8px 0">Loading screenshots&hellip;</div></div></td></tr>';
 }
+function twPickDay(day){ twShotDay=day; twShotPeople=null; twHydrateShots(); var el=document.querySelector('.tw-shots'); if(el) el.scrollIntoView({behavior:'smooth',block:'center'}); }
 function twHydrateShots(){ document.querySelectorAll('.tw-shots').forEach(function(el){ twLoadShots(el.getAttribute('data-uid'), el); }); }
 async function twLoadShots(uid, el){
   var head = '<div style="font-size:12px;font-weight:800;text-transform:uppercase;letter-spacing:.4px;color:var(--text3);margin:6px 0 4px">Screenshots &amp; activity (Team Tracker app)</div>';
