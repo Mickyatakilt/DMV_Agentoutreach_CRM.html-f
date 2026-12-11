@@ -2866,10 +2866,13 @@ function renderPlaceholderSection(sec){
 // `crm_lists` (RLS authenticated-only, same posture as leads/jv_leads).
 const LT_PATH = 'crm_lists';
 var crmLists = null;                              // null = not loaded yet
-var ltSearch = '', ltRegion = '', ltPeriod = '', ltCat = '';
+var ltSearch = '', ltRegion = '', ltPeriod = '', ltCat = '', ltTab = 'dmv';
+function ltSetTab(t){ ltTab=t; ltCat=''; ltRegion=''; ltSearch=''; ltSel.clear(); renderLists(); }
+function ltTabLists(){ return (crmLists||[]).filter(function(l){ return ltTab==='nat' ? ltIsNat(l) : !ltIsNat(l); }); }
 const LT_CATS = [['seller','Seller'],['wholesaler','Wholesaler'],['realtor','Realtor'],['buyer','Buyer'],['other','Other']];
+function ltIsNat(l){ return /realtors? \(scan\)\s*$/i.test(String(l.name||'')) || /realtor scan\s*$/i.test(String(l.ghlTag||l.ghl_tag||'')); }
 function ltCatColor(c){
-  var m={seller:['#475569','#e2e8f0'],wholesaler:['#7c3aed','#ede9fe'],realtor:['#047857','#d1fae5'],buyer:['#b45309','#fef3c7'],other:['#334155','#f1f5f9']};
+  var m={nat:['#047857','#a7f3d0'],seller:['#475569','#e2e8f0'],wholesaler:['#7c3aed','#ede9fe'],realtor:['#047857','#d1fae5'],buyer:['#b45309','#fef3c7'],other:['#334155','#f1f5f9']};
   return m[c]||m.other;
 }
 function ltCatLabel(c){ var f=LT_CATS.find(function(x){return x[0]===c;}); return f?f[1]:'Seller'; }
@@ -2988,7 +2991,7 @@ function renderLists(){
     crmListsFetch().then(function(){ if(activeSection==='lists') renderLists(); });
     return;
   }
-  var all=crmLists||[];
+  var all=ltTabLists();
   var totalRecords=all.reduce(function(s,l){ var n=parseInt(String(l.amount||'').replace(/[^0-9]/g,''),10); return s+(isNaN(n)?0:n); },0);
   var dueCount=all.filter(function(l){ var n=ltDaysUntil(l.dueDate); return n!==null && n<=0; }).length;
   var soonCount=all.filter(function(l){ var n=ltDaysUntil(l.dueDate); return n!==null && n>0 && n<=7; }).length;
@@ -2997,6 +3000,9 @@ function renderLists(){
     var on=ltCat===v; var col=v?ltCatColor(v):['#334155','#e2e8f0'];
     return '<button class="btn btn-sm" style="'+(on?'background:'+col[0]+';color:#fff;border-color:'+col[0]:'background:#fff;color:'+col[0]+';border:1.5px solid '+col[1])+'" onclick="ltCat=\''+v+'\';ltRenderListArea();ltSyncCatChips()">'+label+'</button>';
   }
+  var nNat=(crmLists||[]).filter(ltIsNat).length, nDmv=(crmLists||[]).length-nNat;
+  function tabBtn(t,label,n){ var on=ltTab===t; return '<button class="btn btn-sm" style="'+(on?'background:#1e40af;color:#fff;border-color:#1e40af':'background:#fff;color:#334155;border:1.5px solid #cbd5e1')+';font-weight:700" onclick="ltSetTab(\''+t+'\')">'+label+' ('+n+')</button>'; }
+  var tabsHtml='<div style="display:flex;gap:8px;margin:0 0 14px">'+tabBtn('dmv','&#128199; DMV Lists',nDmv)+tabBtn('nat','&#128225; Nationwide Realtor',nNat)+'</div>';
   host.innerHTML =
     '<div class="lt-wrap">'
     + '<div class="lt-head">'
@@ -3015,15 +3021,16 @@ function renderLists(){
       + '<div class="lt-stat"><div class="n" style="color:'+(dueCount?'#dc2626':'inherit')+'">'+dueCount+'</div><div class="l">Due / overdue</div></div>'
       + '<div class="lt-stat"><div class="n" style="color:'+(soonCount?'#2563eb':'inherit')+'">'+soonCount+'</div><div class="l">Due next 7 days</div></div>'
     + '</div>'
+    + tabsHtml
     + listWhatsDueHTML()
     + '<div class="lt-toolbar">'
       + '<input id="lt-search" type="text" placeholder="&#128269; Search list name..." oninput="ltSetSearch(this.value)" value="'+esc(ltSearch)+'" style="flex:1;min-width:170px">'
       + '<select onchange="ltRegion=this.value;ltRenderListArea()"><option value="">All regions</option>'
         + regions.map(function(r){return '<option value="'+esc(r)+'"'+(ltRegion===r?' selected':'')+'>'+esc(r)+'</option>';}).join('')+'</select>'
     + '</div>'
-    + '<div id="lt-cat-chips" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px">'
+    + '<div id="lt-cat-chips" style="display:'+(ltTab==='nat'?'none':'flex')+';gap:6px;flex-wrap:wrap;margin-bottom:12px">'
       + catChip('','All types')
-      + LT_CATS.map(function(c){ var n=all.filter(function(l){return (l.category||'seller')===c[0];}).length; return catChip(c[0],c[1]+' ('+n+')'); }).join('')
+      + LT_CATS.map(function(c){ var n=all.filter(function(l){return (l.category||'seller')===c[0] }).length; return catChip(c[0],c[1]+' ('+n+')'); }).join('')
     + '</div>'
     + '<div id="lt-list-area"></div>'
     + '</div>';
@@ -3037,6 +3044,7 @@ function ltFilteredLists(){
   return (crmLists||[]).filter(function(l){
     if(ltRegion && l.region!==ltRegion) return false;
     if(ltPeriod && (l.period||'')!==ltPeriod) return false;
+    if((ltTab==='nat')!==ltIsNat(l)) return false;
     if(ltCat && (l.category||'seller')!==ltCat) return false;
     if(q && String(l.name||'').toLowerCase().indexOf(q)<0) return false;
     return true;
@@ -3079,13 +3087,8 @@ function ltContactsSubRow(l,colspan){
     + '<button class="btn btn-primary btn-sm" onclick="openListAddNumbers('+l.id+')">&#43; Add numbers</button></div>';
   return '<tr class="lt-sub-row"><td colspan="'+colspan+'" style="padding:0;background:#f8fafc">'+bar+inner+'</td></tr>';
 }
-function ltRenderListArea(){
-  var area=document.getElementById('lt-list-area'); if(!area) return;
-  var rows=ltSortedLists();
-  if(!rows.length){
-    area.innerHTML='<div class="empty"><div class="empty-icon">&#128199;</div><h3>No lists match</h3><p style="color:var(--text3);font-size:12px">Try clearing the filters, or import a file.</p></div>';
-    return;
-  }
+function ltGroupHtml(rows,hdr){
+  var area=null;
   var COLS=8;
   var body=rows.map(function(l){
     var cc=ltCatColor(l.category||'seller');
@@ -3120,11 +3123,22 @@ function ltRenderListArea(){
   var allSel=rows.length && rows.every(function(l){ return ltSel.has(+l.id); });
   var gids=JSON.stringify(rows.map(function(l){return +l.id;}));
   var totalRecs=rows.reduce(function(s,l){ var n=parseInt(String(l.amount||'').replace(/[^0-9]/g,''),10); return s+(isNaN(n)?0:n); },0);
-  area.innerHTML=bulkBar(ltSel.size,'ltClearSel()','ltDeleteSelected()','<button class="btn btn-primary btn-sm" onclick="ltDownloadContacts([...ltSel])">&#8681; Download contacts</button>')
-    + '<div class="lt-group"><div class="lt-group-h">&#128199; '+rows.length+' file'+(rows.length!==1?'s':'')+' <span class="rec">'+totalRecs.toLocaleString()+' contacts total</span></div>'
+  return '<div class="lt-group"><div class="lt-group-h">'+hdr+' '+rows.length+' file'+(rows.length!==1?'s':'')+' <span class="rec">'+totalRecs.toLocaleString()+' contacts total</span></div>'
     + '<div class="table-container"><div class="table-wrap"><table>'
     + '<thead><tr><th style="width:34px"><input type="checkbox" '+(allSel?'checked':'')+' onchange=\'ltToggleGroup('+gids+',this.checked)\' style="width:15px;height:15px;cursor:pointer"></th><th>List Name</th><th style="text-align:center">Contacts</th><th>Import Date</th><th>Tag</th><th>MLS / Link</th><th>Follow-Up</th><th></th></tr></thead>'
     + '<tbody>'+body+'</tbody></table></div></div></div>';
+}
+
+function ltRenderListArea(){
+  var area=document.getElementById('lt-list-area'); if(!area) return;
+  var all=ltSortedLists();
+  if(!all.length){
+    area.innerHTML='<div class="empty"><div class="empty-icon">&#128199;</div><h3>No lists match</h3><p style="color:var(--text3);font-size:12px">Try clearing the filters, or import a file.</p></div>';
+    return;
+  }
+  var html=bulkBar(ltSel.size,'ltClearSel()','ltDeleteSelected()','<button class="btn btn-primary btn-sm" onclick="ltDownloadContacts([...ltSel])">&#8681; Download contacts</button>');
+  html+=ltGroupHtml(all, ltTab==='nat' ? '&#128225; Nationwide Realtor &mdash; auto-scanned from RE/MAX &middot;' : '&#128199;');
+  area.innerHTML=html;
 }
 // Expand/collapse a file to reveal the individual contacts inside (lazy-load once).
 function ltToggleExpand(id){
@@ -3150,7 +3164,7 @@ function ltDeleteSelected(){
 
 // ---- What's Due queue ----
 function listWhatsDueHTML(){
-  var all=crmLists||[];
+  var all=ltTabLists();
   var withDue=all.filter(function(l){ return l.dueDate; });
   var overdue=[],todayd=[],upcoming=[];
   withDue.forEach(function(l){ var n=ltDaysUntil(l.dueDate); if(n<0) overdue.push(l); else if(n===0) todayd.push(l); else if(n<=7) upcoming.push(l); });
