@@ -14246,6 +14246,7 @@ function nwClearSelection(){ nwSelected.clear(); renderNationwideTab(); }
 function getJVStatuses(){
   var s = JSON.parse(localStorage.getItem('crm_jv_statuses')||'null') || ['New','Contacted','Follow Up','Under Contract','Closed','Pass'];
   if(!s.includes('Offer Sent')){ s = s.slice(0,-1).concat('Offer Sent', s.slice(-1)); saveJVStatuses(s); }
+  ['Pending','Draft Offer','Off Market','Sold'].forEach(function(x){ if(!s.includes(x)){ s = s.slice(0,-1).concat(x, s.slice(-1)); saveJVStatuses(s); } });
   return s;
 }
 var JV_MARKETING_OPTS=['Offer Drafted','Pass','Pending'];
@@ -14262,6 +14263,8 @@ function getJVStatusColors(){
     'Pass':            {bg:'#f1f5f9',color:'#475569',border:'#cbd5e1'},
   };
   if(!c['Offer Sent']){ c['Offer Sent']={bg:'#dbeafe',color:'#2563eb',border:'#93c5fd'}; saveJVStatusColors(c); }
+  var _nc={'Pending':{bg:'#fef9c3',color:'#a16207',border:'#fde047'},'Draft Offer':{bg:'#e0e7ff',color:'#4338ca',border:'#a5b4fc'},'Off Market':{bg:'#ffedd5',color:'#c2410c',border:'#fdba74'},'Sold':{bg:'#dcfce7',color:'#15803d',border:'#86efac'}};
+  Object.keys(_nc).forEach(function(k){ if(!c[k]){ c[k]=_nc[k]; saveJVStatusColors(c); } });
   return c;
 }
 function saveJVStatusColors(c){ localStorage.setItem('crm_jv_status_colors', JSON.stringify(c)); }
