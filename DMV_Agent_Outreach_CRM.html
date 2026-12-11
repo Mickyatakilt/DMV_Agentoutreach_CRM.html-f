@@ -14555,6 +14555,7 @@ async function saveJVDetail(id){
   closeModal();
   saveJVToSupabase(l).then(function(ok){
     if(!ok) showToast('Saved on this device — cloud sync failed, it will retry automatically','warning');
+    else jvMaybeMoveToDMV(l);
   });
 }
 function saveJVFollowUp(id){
@@ -14674,6 +14675,28 @@ function openEditTask(id){
     +'</div><div class="modal-footer"><button class="btn btn-secondary btn-sm" onclick="openJVDetail('+id+')">Cancel</button><button class="btn btn-secondary btn-sm" onclick="toggleSendToTeamMenu(this,\'task\','+id+')">&#128231; Send to Team</button><button class="btn btn-primary" onclick="saveEditTask('+id+')">&#128190; Save Changes</button></div></div></div>';
 }
 
+// Tasks marked Pending / Off Market / Sold move into DMV Leads (cloud-first: lead saved before the task is removed).
+var JV_TO_DMV_STATUS={'Pending':'Pending','Off Market':'Off-Market','Sold':'Sold'};
+async function jvMaybeMoveToDMV(t){
+  var ls=JV_TO_DMV_STATUS[t.jvStatus]; if(!ls || t.deleted) return;
+  var newId=(leads.length?Math.max.apply(null,leads.map(function(x){return +x.id||0;})):0)+1;
+  var by=(currentUser&&currentUser.name)||'Me';
+  var lead={ id:newId, month:'', name:t.name||'', status:ls, phone:t.phone||'', marketingType:t.jvMarketing||'',
+    address:t.location||'', offer:t.askingPrice||'', arv:t.arv||'', comps:'', notes:t.notes||'', date:t.dateAdded||today(),
+    contactEmail:t.contactEmail||'', leadSource:t.sourceGroup||'', webLink:t.fbLink||'', followUpDate:t.followUpDate||'',
+    nationwide:'', needsReview:false, ghlContactId:t.ghlContactId||'', score:t.score||'',
+    beds:t.beds||'', baths:t.baths||'', sqft:t.sqft||'', recipientNotes:t.recipientNotes||[],
+    activityLog:(t.activityLog||[]).concat([{at:new Date().toISOString(),by:by,type:'Moved to Leads',note:'Moved from Tasks to DMV Leads ('+ls+')'}]),
+    updatedBy:by, updatedAt:new Date().toISOString(), deleted:false, deletedAt:'' };
+  var ok=await saveLeadToSupabase(lead);
+  if(!ok){ showToast('Could not move to DMV Leads - task kept in Tasks. Try again.','error'); return; }
+  leads.push(lead); save();
+  t.deleted=true; t.deletedAt=new Date().toISOString(); saveJV();
+  saveJVToSupabase(t);
+  try{ closeModal(); }catch(e){}
+  renderJVLeadsTab();
+  showToast('Moved to DMV Leads as '+ls,'success');
+}
 async function saveEditTask(id){
   var l = jvLeads.find(function(x){return x.id===id;});
   if(!l) return;
@@ -14715,6 +14738,7 @@ async function saveEditTask(id){
   openJVDetail(id);
   saveJVToSupabase(l).then(function(ok){
     if(!ok) showToast('Saved on this device — cloud sync failed, it will retry automatically','warning');
+    else jvMaybeMoveToDMV(l);
   });
 }
 
@@ -14818,7 +14842,7 @@ function saveNewTask(){
   };
   jvLeads.push(lead);
   saveJV();
-  saveJVToSupabase(lead);
+  saveJVToSupabase(lead).then(function(ok){ if(ok) jvMaybeMoveToDMV(lead); });
   // Save attachments if any
   if(newTaskAttachments.length > 0){
     saveAttachments('task', lead.id, newTaskAttachments);
