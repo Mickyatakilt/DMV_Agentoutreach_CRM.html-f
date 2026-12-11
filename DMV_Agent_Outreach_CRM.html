@@ -2184,7 +2184,7 @@ function toJVRow(l) {
     contact_email: l.contactEmail||'',
     profit_est: l.profitEst||'', follow_up_date: l.followUpDate||'',
     ghl_contact_id: l.ghlContactId||'',
-    jv_status: l.jvStatus||'', date_added: l.dateAdded||'',
+    jv_status: l.jvStatus||'', jv_marketing: l.jvMarketing||'', date_added: l.dateAdded||'',
     activity_log: l.activityLog||[], recipient_notes: l.recipientNotes||[],
     beds: l.beds||'', baths: l.baths||'', sqft: l.sqft||'',
     review_sent_by: l.reviewSentBy||'', review_sent_at: l.reviewSentAt||'', review_note: l.reviewNote||'',
@@ -2203,7 +2203,7 @@ function fromJVRow(r) {
     contactEmail: r.contact_email||'',
     profitEst: r.profit_est||'', followUpDate: r.follow_up_date||'',
     ghlContactId: r.ghl_contact_id||'',
-    jvStatus: r.jv_status||'', dateAdded: r.date_added||'',
+    jvStatus: r.jv_status||'', jvMarketing: r.jv_marketing||'', dateAdded: r.date_added||'',
     activityLog: r.activity_log||[], recipientNotes: r.recipient_notes||[],
     dealAnalyses: r.deal_analyses||{}, dealAnalysisKey: r.deal_analysis_key||'',
     beds: r.beds||'', baths: r.baths||'', sqft: r.sqft||'',
@@ -14248,6 +14248,8 @@ function getJVStatuses(){
   if(!s.includes('Offer Sent')){ s = s.slice(0,-1).concat('Offer Sent', s.slice(-1)); saveJVStatuses(s); }
   return s;
 }
+var JV_MARKETING_OPTS=['Offer Drafted','Pass','Pending'];
+function jvMarketingOptsHTML(cur){ return '<option value="">&#8212; Select &#8212;</option>'+JV_MARKETING_OPTS.map(function(m){return '<option value="'+m+'" '+(cur===m?'selected':'')+'>'+m+'</option>';}).join(''); }
 function saveJVStatuses(s){ localStorage.setItem('crm_jv_statuses', JSON.stringify(s)); }
 function getJVStatusColors(){
   var c = JSON.parse(localStorage.getItem('crm_jv_status_colors')||'null') || {
@@ -14343,7 +14345,7 @@ function renderJVLeadsTab(){
     : '<div class="table-container"><div class="table-wrap"><table>'
       + '<thead><tr>'
       + '<th style="width:36px"><input type="checkbox" onchange="jvToggleSelectAll(this.checked)" style="width:15px;height:15px;cursor:pointer"></th>'
-      + '<th>Name</th><th>Address</th><th>Phone</th><th>Score</th><th>Status</th><th>Asking Price</th><th>ARV</th><th>Profit Est</th><th>Follow-Up</th><th>Source</th><th>Date</th><th></th>'
+      + '<th>Name</th><th>Address</th><th>Phone</th><th>Score</th><th>Status</th><th>Marketing</th><th>Asking Price</th><th>ARV</th><th>Profit Est</th><th>Follow-Up</th><th>Source</th><th>Date</th><th></th>'
       + '</tr></thead><tbody>'
       + filtered.map(function(l){
           return '<tr onclick="openJVDetail('+l.id+')" style="'+(jvSelectedLeads.has(l.id)?'background:#eff6ff;':'')+'">'
@@ -14353,6 +14355,7 @@ function renderJVLeadsTab(){
             + '<td>'+(l.phone&&l.phone!=='No phone -- DM only'?'<a href="#" data-phone="'+l.phone+'" data-cid="'+(l.ghlContactId||'')+'" onclick="openGHL(this.dataset.phone,this.dataset.cid,event)" style="color:var(--accent);text-decoration:none;font-weight:600" title="'+(l.ghlContactId?'Open contact in GoHighLevel':'Copy number &amp; open GoHighLevel')+'">'+esc(l.phone)+' &#8599;</a>'+ghlCallBtn(l.ghlContactId):esc(l.phone||''))+'</td>'
             + '<td>'+scoreBadgeHTML(l.score)+'</td>'
             + '<td>'+jvStatusBadge(l.jvStatus||'')+'</td>'
+            + '<td style="font-size:12px">'+esc(l.jvMarketing||'')+'</td>'
             + '<td style="color:var(--accent);font-weight:600">'+esc(l.askingPrice||'')+'</td>'
             + '<td style="color:var(--green);font-weight:600">'+esc(l.arv||'')+'</td>'
             + '<td style="font-size:12px;color:var(--text2)">'+esc(l.profitEst||'')+'</td>'
@@ -14651,6 +14654,7 @@ function openEditTask(id){
     +'</div></div>'
     +'<div class="form-section"><div class="form-section-title">Status & Dates</div><div class="form-grid">'
     +'<div class="form-field"><label class="form-label">Status</label><select id="t-status" class="form-select"><option value="">&#8212; Select &#8212;</option>'+statusOpts+'</select></div>'
+    +'<div class="form-field"><label class="form-label">Marketing</label><select id="t-marketing" class="form-select">'+jvMarketingOptsHTML(l.jvMarketing||'')+'</select></div>'
     +'<div class="form-field"><label class="form-label">Lead Temperature</label><select id="t-score" class="form-select"><option value="" '+(!l.score?'selected':'')+'>&#8212; Not set &#8212;</option><option value="Hot" '+(l.score==='Hot'?'selected':'')+'>&#128308; Hot</option><option value="Warm" '+(l.score==='Warm'?'selected':'')+'>&#128993; Warm</option><option value="Cold" '+(l.score==='Cold'?'selected':'')+'>&#128309; Cold</option></select></div>'
     +'<div class="form-field"><label class="form-label">Follow-Up Date</label><input id="t-followup" type="date" class="form-input" value="'+(l.followUpDate||'')+'"><div class="field-hint"><a href="#" onclick="event.preventDefault();openGCalForTask();" style="color:var(--accent)">&#128197; Add to Google Calendar</a></div></div>'
     +'<div class="form-field"><label class="form-label">Entry Date</label><input id="t-date" type="date" class="form-input" value="'+(l.dateAdded||today())+'"></div>'
@@ -14682,6 +14686,7 @@ async function saveEditTask(id){
   l.askingPrice = document.getElementById('t-askingprice').value.trim();
   l.arv = document.getElementById('t-arv').value.trim();
   l.jvStatus = document.getElementById('t-status').value;
+  l.jvMarketing = document.getElementById('t-marketing').value;
   l.score = document.getElementById('t-score').value;
   l.followUpDate = document.getElementById('t-followup').value;
   l.dateAdded = document.getElementById('t-date').value || today();
@@ -14727,6 +14732,7 @@ function openAddTask(){
     +'</div></div>'
     +'<div class="form-section"><div class="form-section-title">Status & Dates</div><div class="form-grid">'
     +'<div class="form-field"><label class="form-label">Status</label><select id="t-status" class="form-select"><option value="">&#8212; Select &#8212;</option>'+statusOpts+'</select></div>'
+    +'<div class="form-field"><label class="form-label">Marketing</label><select id="t-marketing" class="form-select">'+jvMarketingOptsHTML('')+'</select></div>'
     +'<div class="form-field"><label class="form-label">Lead Temperature</label><select id="t-score" class="form-select"><option value="">&#8212; Not set &#8212;</option><option value="Hot">&#128308; Hot</option><option value="Warm">&#128993; Warm</option><option value="Cold">&#128309; Cold</option></select></div>'
     +'<div class="form-field"><label class="form-label">Follow-Up Date</label><input id="t-followup" type="date" class="form-input"><div class="field-hint"><a href="#" onclick="event.preventDefault();openGCalForTask();" style="color:var(--accent)">&#128197; Add to Google Calendar</a></div></div>'
     +'<div class="form-field"><label class="form-label">Entry Date</label><input id="t-date" type="date" class="form-input" value="'+today()+'"></div>'
@@ -14804,6 +14810,7 @@ function saveNewTask(){
     profitEst: '',
     followUpDate: document.getElementById('t-followup').value,
     jvStatus: document.getElementById('t-status').value,
+    jvMarketing: document.getElementById('t-marketing').value,
     dateAdded: document.getElementById('t-date').value || today()
   };
   jvLeads.push(lead);
@@ -16549,7 +16556,7 @@ function applyRecipientPatchLocal(kind, id, patch){
   if(!l) return;
   var map = { marketing_type:'marketingType', status:'status', score:'score',
     recipient_follow_up_date:'recipientFollowUpDate', recipient_notes:'recipientNotes',
-    activity_log:'activityLog', jv_status:'jvStatus', beds:'beds', baths:'baths', sqft:'sqft',
+    activity_log:'activityLog', jv_status:'jvStatus', jv_marketing:'jvMarketing', beds:'beds', baths:'baths', sqft:'sqft',
     updated_by:'updatedBy', updated_at:'updatedAt',
     needs_review:'needsReview', review_sent_by:'reviewSentBy', review_sent_at:'reviewSentAt', review_note:'reviewNote' };
   for(var k in patch){ if(map[k]) l[map[k]] = patch[k]; }
