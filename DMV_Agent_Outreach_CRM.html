@@ -2868,6 +2868,42 @@ const LT_PATH = 'crm_lists';
 var crmLists = null;                              // null = not loaded yet
 var ltSearch = '', ltRegion = '', ltPeriod = '', ltCat = '', ltTab = 'dmv';
 function ltSetTab(t){ ltTab=t; ltCat=''; ltRegion=''; ltSearch=''; ltSel.clear(); renderLists(); }
+// ---- Nationwide scanner panel (status + Scan now) ----
+var ltNatStatus=null, ltNatBusy='';
+function ltNatCall(body){
+  return fetch(SUPABASE_URL+'/functions/v1/realtor-scan-now',{method:'POST',headers:{'apikey':SUPABASE_KEY,'Authorization':'Bearer '+sbAuthToken(),'Content-Type':'application/json'},body:JSON.stringify(body)}).then(function(r){return r.json();});
+}
+function ltNatLoadStatus(){
+  ltNatCall({action:'status'}).then(function(j){ if(j&&j.ok){ ltNatStatus=j; var el=document.getElementById('lt-nat-panel'); if(el) el.innerHTML=ltNatPanelHtml(); } }).catch(function(){});
+}
+function ltNatScan(st){
+  if(ltNatBusy) return; ltNatBusy=st||'ALL';
+  var el=document.getElementById('lt-nat-panel'); if(el) el.innerHTML=ltNatPanelHtml();
+  ltNatCall({action:'scan',state:st||''}).then(function(j){
+    ltNatBusy='';
+    var added=(j.results||[]).reduce(function(s,r){return s+(r.added||0);},0);
+    showToast('Scan done: '+added+' new agent'+(added!==1?'s':'')+' added','success');
+    crmLists=null; ltcCache={}; renderLists();
+  }).catch(function(){ ltNatBusy=''; showToast('Scan failed — try again','error'); var el2=document.getElementById('lt-nat-panel'); if(el2) el2.innerHTML=ltNatPanelHtml(); });
+}
+function ltNatPanelHtml(){
+  var S=['FL','NC','SC','GA','MS'], st=ltNatStatus, cap=st?st.cap:4000;
+  var cells=S.map(function(k){
+    var n=st?(st.month[k]||0):0, pct=Math.min(100,Math.round(n*100/cap)), c=st?st.cities[k]:null;
+    return '<div style="flex:1;min-width:150px;background:#fff;border:1px solid #e2e8f0;border-radius:10px;padding:10px 12px">'
+      +'<div style="display:flex;justify-content:space-between;align-items:center"><b style="font-size:14px">'+k+'</b><button class="btn btn-secondary btn-sm" '+(ltNatBusy?'disabled':'')+' onclick="ltNatScan(\''+k+'\')">'+(ltNatBusy===k?'Scanning&hellip;':'Scan now')+'</button></div>'
+      +'<div style="font-size:12px;color:#475569;margin-top:4px"><b>'+n.toLocaleString()+'</b> / '+cap.toLocaleString()+' this month</div>'
+      +'<div style="height:6px;background:#e2e8f0;border-radius:4px;margin-top:5px;overflow:hidden"><div style="height:100%;width:'+pct+'%;background:#059669"></div></div>'
+      +'<div style="font-size:11px;color:#94a3b8;margin-top:4px">'+(c?(c.done+c.empty)+' of '+(c.pending+c.done+c.empty)+' cities done':'&hellip;')+'</div></div>';
+  }).join('');
+  var last=st&&st.last?('Last scan: '+esc(st.last.state)+' / '+esc(st.last.city_slug)+', +'+st.last.added+' &middot; '+new Date(st.last.at).toLocaleString()):'';
+  return '<div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:14px;margin:0 0 14px">'
+    +'<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px">'
+    +'<div><b style="font-size:14px">&#128225; Scanner</b> <span style="font-size:12px;color:#059669;font-weight:600">&#9679; Auto-running every 5 min</span>'
+    +'<div style="font-size:11.5px;color:#64748b;margin-top:2px">Pulls RE/MAX agents (name, phone, email) into the state lists. Duplicates are skipped. Goal: up to '+cap.toLocaleString()+' new agents per state per month. '+last+'</div></div>'
+    +'<button class="btn btn-primary btn-sm" '+(ltNatBusy?'disabled':'')+' onclick="ltNatScan(\'\')">'+(ltNatBusy==='ALL'?'Scanning&hellip;':'&#9654; Scan all states now')+'</button></div>'
+    +'<div style="display:flex;gap:10px;flex-wrap:wrap">'+cells+'</div></div>';
+}
 function ltTabLists(){ return (crmLists||[]).filter(function(l){ return ltTab==='nat' ? ltIsNat(l) : !ltIsNat(l); }); }
 const LT_CATS = [['seller','Seller'],['wholesaler','Wholesaler'],['realtor','Realtor'],['buyer','Buyer'],['other','Other']];
 function ltIsNat(l){ return /realtors? \(scan\)\s*$/i.test(String(l.name||'')) || /realtor scan\s*$/i.test(String(l.ghlTag||l.ghl_tag||'')); }
@@ -3022,6 +3058,7 @@ function renderLists(){
       + '<div class="lt-stat"><div class="n" style="color:'+(soonCount?'#2563eb':'inherit')+'">'+soonCount+'</div><div class="l">Due next 7 days</div></div>'
     + '</div>'
     + tabsHtml
+    + (ltTab==='nat'?'<div id="lt-nat-panel">'+ltNatPanelHtml()+'</div>':'')
     + listWhatsDueHTML()
     + '<div class="lt-toolbar">'
       + '<input id="lt-search" type="text" placeholder="&#128269; Search list name..." oninput="ltSetSearch(this.value)" value="'+esc(ltSearch)+'" style="flex:1;min-width:170px">'
@@ -3035,6 +3072,7 @@ function renderLists(){
     + '<div id="lt-list-area"></div>'
     + '</div>';
   ltRenderListArea();
+  if(ltTab==='nat') ltNatLoadStatus();
 }
 function ltSyncCatChips(){ /* re-render chips to reflect active state */ if(document.getElementById('lt-cat-chips')) renderLists(); }
 function ltSetSearch(v){ ltSearch=v; ltRenderListArea(); }
