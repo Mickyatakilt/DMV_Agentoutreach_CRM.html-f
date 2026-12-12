@@ -521,6 +521,9 @@
   .em-head small{display:block;opacity:.9;font-weight:500;font-size:11px;}
   .em-x{background:rgba(255,255,255,.25);border:none;color:#fff;width:28px;height:28px;border-radius:8px;cursor:pointer;}
   .em-list{overflow:auto;padding:8px 10px 12px;}
+  .sl-fab{position:fixed;right:22px;bottom:84px;z-index:363;display:none;align-items:center;gap:8px;border:none;cursor:pointer;background:linear-gradient(135deg,#611f69,#4a154b);color:#fff;font-weight:800;font-size:14px;padding:12px 18px;border-radius:999px;box-shadow:0 8px 24px rgba(74,21,75,.45);}
+  .sl-fab.on{display:flex;animation:empulse 2s infinite;}
+  .sl-head{background:linear-gradient(135deg,#611f69,#4a154b);} .sl-toast{border-color:#e9d5ff;} .sl-panel{z-index:367;}
   .em-item{border:1px solid var(--border);border-left:4px solid #2563eb;border-radius:11px;padding:10px;margin-bottom:8px;background:var(--surface);}
   .em-t{font-weight:800;font-size:13.5px;word-break:break-word;} .em-s{font-size:11.5px;color:var(--text3);margin-top:2px;} .em-sub{font-size:12.5px;font-weight:600;margin-top:4px;word-break:break-word;}
   .em-pv{font-size:12.5px;color:var(--text2);margin-top:3px;white-space:pre-wrap;word-break:break-word;max-height:70px;overflow:hidden;}
@@ -16280,12 +16283,13 @@ async function slLoad(){
   try{ slRows=await sbFetch('crm_slack_messages?select=*&order=created_at.desc&limit=800')||[]; slErr=''; }
   catch(e){ slErr=String((e&&e.message)||e).slice(0,200); if(slRows===null) slRows=[]; }
   slUnread=(slRows||[]).filter(function(r){return r.direction==='in' && !r.read_at;}).length;
+  slFabRender();
   var b=document.getElementById('sl-badge'); if(b){ b.textContent=slUnread>99?'99+':String(slUnread); b.style.display=slUnread?'inline-flex':'none'; }
 }
 function slMount(){
   if(authProfile && authProfile.role==='recipient') return;
   if(window.__slTimer) return; window.__slTimer=true;
-  slLoad(); setInterval(async function(){
+  slFabMount(); slLoad(); setInterval(async function(){
     var ta=document.getElementById('sl-text'); if(slBusy || (ta && (document.activeElement===ta || ta.value))) { return; }
     await slLoad(); if(activeSection==='slack') renderSlack(); var m=document.getElementById('slm-msgs'); if(m && document.getElementById('slm-wrap')) slLeadRender();
   },20000);
@@ -16435,6 +16439,57 @@ async function slLeadSend(){
   try{ await slApi({action:'send',channel:c.th.channel_id,thread_ts:c.th.thread_ts,record_kind:c.kind,record_id:c.id,text:txt,client_id:slNewId()}); await slLoad(); slLeadRender(); }
   catch(e){ err.textContent=e.message+' \u2014 nothing was sent.'; b.disabled=false; b.textContent='\uD83D\uDCAC Send'; }
 }
+
+// ---- Floating Slack button (every tab): unread Slack messages, stacked above the other floating buttons ----
+var slFabOpen=false, slHidden={};
+function slFabMount(){
+  if(authProfile && authProfile.role==='recipient') return;
+  if(document.getElementById('sl-root')) return;
+  var root=document.createElement('div'); root.id='sl-root';
+  root.innerHTML='<button id="sl-fab" class="sl-fab" onclick="slFabToggle()" title="Slack messages"><span>&#128172;</span><span>Slack</span><span id="sl-fab-badge" class="em-badge"></span></button>'
+    +'<div id="sl-toast" class="em-toast sl-toast"></div><div id="sl-panel" class="em-panel sl-panel"><div class="em-head sl-head"><span><b>&#128172; Slack messages</b><small>new messages from your Slack workspace</small></span><button class="em-x" onclick="slFabToggle(false)">&#10005;</button></div><div id="sl-flist" class="em-list"></div></div>';
+  document.body.appendChild(root);
+  setInterval(slFabPlace,1500);
+}
+function slFabPlace(){
+  var fab=document.getElementById('sl-fab'), pan=document.getElementById('sl-panel'); if(!fab) return;
+  var top=window.innerHeight;
+  ['#asst-fab','#asst-impbtn','.ho-fab.on','.em-fab.on','.fbr-fab.on'].forEach(function(sel){ var e=document.querySelector(sel); if(!e) return; var r=e.getBoundingClientRect(); if(r.height>0 && r.top<top) top=r.top; });
+  var b=Math.max(22, window.innerHeight-top+12);
+  fab.style.bottom=b+'px'; if(pan) pan.style.bottom=(b+62)+'px'; var t=document.getElementById('sl-toast'); if(t) t.style.bottom=(b+62)+'px';
+}
+function slUnreadGroups(){ return slGroups().filter(function(g){return g.unread>0;}); }
+function slFabRender(){
+  var fab=document.getElementById('sl-fab'); if(!fab) return;
+  var badge=document.getElementById('sl-fab-badge'), list=document.getElementById('sl-flist'), n=slUnread;
+  fab.classList.toggle('on', n>0);
+  if(badge) badge.textContent=n>99?'99+':String(n);
+  slFabPlace(); slFabBanner();
+  if(!list) return;
+  var gs=slUnreadGroups();
+  if(!gs.length){ list.innerHTML='<div style="padding:18px 6px;color:var(--text3);font-size:13px;text-align:center">No new Slack messages.</div>'; return; }
+  list.innerHTML='<div style="display:flex;justify-content:flex-end;margin-bottom:6px"><button class="btn btn-secondary btn-sm" onclick="slFabReadAll()">&#10003; Handled all</button></div>'
+    +gs.map(function(g){
+      var nm=slName(g), last=g.rows.filter(function(r){return r.direction==='in';}).pop()||g.last, k=esc(g.key).replace(/'/g,"\\'");
+      return '<div class="em-item" style="border-left-color:#4a154b"><div class="em-t">'+esc(nm.n)+' <span style="font-size:11px;color:var(--text3);font-weight:600">'+esc(nm.tag)+(g.unread>1?' &middot; '+g.unread+' new':'')+'</span></div><div class="em-s">'+esc(last.slack_user_name||'Slack')+' &middot; '+esc(fmtSmsTime(new Date(Number(last.ts)*1000).toISOString()))+'</div>'
+        +'<div class="em-pv">'+esc(String(last.body||'').slice(0,220))+'</div><div class="em-act"><button onclick="slFabGo(\''+k+'\')">Open / Reply</button><button class="g" onclick="slFabRead(\''+k+'\')">&#10003; Handled</button></div></div>';
+    }).join('');
+}
+function slFabBanner(){
+  var t=document.getElementById('sl-toast'); if(!t) return;
+  var vis=slUnreadGroups().filter(function(g){ return !slHidden[g.key+':'+g.last.ts]; });
+  if(!vis.length || slFabOpen){ t.classList.remove('on'); return; }
+  var g=vis[0], nm=slName(g), last=g.rows.filter(function(r){return r.direction==='in';}).pop()||g.last, k=esc(g.key).replace(/'/g,"\\'");
+  t.style.borderLeftColor='#4a154b';
+  t.innerHTML='<button class="em-tx" onclick="slFabHide()" title="Close (stays in the Slack button until Handled)">&#10005;</button><div class="t">&#128172; New Slack message</div><div class="s">'+esc(nm.n)+' &middot; '+esc(last.slack_user_name||'Slack')+'</div><div class="p">'+esc(String(last.body||'').slice(0,160))+'</div>'
+    +'<div class="a"><button style="background:#4a154b" onclick="slFabGo(\''+k+'\')">Open / Reply</button><button class="ok" onclick="slFabRead(\''+k+'\')">&#10003; Handled</button></div>'+(vis.length>1?'<div class="small">+'+(vis.length-1)+' more waiting</div>':'');
+  t.classList.add('on');
+}
+function slFabHide(){ slUnreadGroups().forEach(function(g){ slHidden[g.key+':'+g.last.ts]=1; }); slFabBanner(); }
+function slFabToggle(o){ slFabOpen=(o===undefined)?!slFabOpen:o; var p=document.getElementById('sl-panel'); if(p) p.classList.toggle('open',slFabOpen); slFabRender(); }
+function slFabGo(key){ slFabToggle(false); slSel=key; if(activeSection!=='slack') setSection('slack'); else renderSlack(); slOpen(key); }
+async function slFabRead(key){ var g=slGroups().find(function(x){return x.key===key;}); if(g) await slMarkRead(g.rows); slFabRender(); if(activeSection==='slack') renderSlack(); }
+async function slFabReadAll(){ var all=[]; slUnreadGroups().forEach(function(g){ all=all.concat(g.rows); }); await slMarkRead(all); slFabRender(); if(activeSection==='slack') renderSlack(); }
 
 // ---- Send to Slack: a floating dropdown of admin-configured Slack destinations (each backed
 // by a Slack Incoming Webhook URL that never reaches the browser — see send-to-slack edge fn).
