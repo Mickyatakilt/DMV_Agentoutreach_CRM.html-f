@@ -16,8 +16,23 @@ Deno.serve(async (req) => {
   const { data: me } = await admin.from('app_users').select('role, disabled').eq('id', ud.user.id).maybeSingle();
   if (!me || me.disabled || me.role === 'recipient') return json({ error: 'Access denied' }, 403);
   const { data: toks } = await admin.from('crm_slack_user_tokens').select('*');
-  const connectUrl = 'https://slack.com/oauth/v2/authorize?client_id=' + encodeURIComponent(CLIENT_ID) + '&user_scope=' + encodeURIComponent('im:history,im:read,mpim:history,mpim:read,users:read') + '&redirect_uri=' + encodeURIComponent('https://jwctfsapxrdzznjaaufo.supabase.co/functions/v1/slack-oauth');
+  const connectUrl = 'https://slack.com/oauth/v2/authorize?client_id=' + encodeURIComponent(CLIENT_ID) + '&user_scope=' + encodeURIComponent('im:history,im:read,mpim:history,mpim:read,users:read,chat:write') + '&redirect_uri=' + encodeURIComponent('https://jwctfsapxrdzznjaaufo.supabase.co/functions/v1/slack-oauth');
   if (p.action === 'status') return json({ connected: !!(toks && toks.length), who: toks && toks[0] ? toks[0].slack_user_name : null, connect_url: CLIENT_ID ? connectUrl : null });
+  if (p.action === 'send') {
+    const channel = String(p.channel || ''), text = String(p.text || '').trim();
+    if (!channel || !text) return json({ error: 'Write a message first.' }, 400);
+    if (!toks || !toks.length) return json({ error: 'Slack login is not connected yet.' }, 200);
+    const { data: known } = await admin.from('crm_slack_messages').select('id').eq('channel_id', channel).eq('via', 'user').limit(1);
+    if (!known || !known.length) return json({ error: 'That conversation is not one of your copied DMs.' }, 403);
+    if (p.client_id) { const { data: d } = await admin.from('crm_slack_messages').select('id').eq('client_id', String(p.client_id)).limit(1); if (d && d.length) return json({ ok: true, duplicate: true }); }
+    const t0 = toks[0];
+    const r = await fetch('https://slack.com/api/chat.postMessage', { method: 'POST', headers: { Authorization: 'Bearer ' + t0.token, 'Content-Type': 'application/json; charset=utf-8' }, body: JSON.stringify({ channel, text: text.slice(0, 3900) }), signal: AbortSignal.timeout(15000) });
+    const j: any = await r.json().catch(() => ({ ok: false }));
+    if (!j.ok) return json({ error: 'Slack: ' + (j.error === 'missing_scope' ? 'reply permission missing. Click Connect my Slack again and Allow.' : j.error) }, 200);
+    const { data: ref } = await admin.from('crm_slack_messages').select('channel_name,channel_type').eq('channel_id', channel).limit(1);
+    await admin.from('crm_slack_messages').insert({ channel_id: channel, channel_name: ref && ref[0] ? ref[0].channel_name : channel, channel_type: ref && ref[0] ? ref[0].channel_type : 'im', ts: String(j.ts), direction: 'out', slack_user_id: t0.slack_user_id, slack_user_name: t0.slack_user_name, sent_by: t0.slack_user_name, body: text, via: 'user', client_id: p.client_id ? String(p.client_id) : null, read_at: new Date().toISOString() });
+    return json({ ok: true });
+  }
   if (p.action !== 'sync') return json({ error: 'Unknown action' }, 400);
   if (!toks || !toks.length) return json({ error: 'Slack login is not connected yet.', code: 'not_connected' }, 200);
   const days = Math.min(30, Math.max(1, Number(p.days) || 7)), oldest = String(Math.floor(Date.now() / 1000) - days * 86400);

@@ -61,6 +61,8 @@ Deno.serve(async (req) => {
     let cname = '';
     if (ctype === 'im') cname = await userName(String(m.user || '')); // DM named after the person
     else { const c: any = await slack('conversations.info', { channel }); cname = c?.channel?.name || channel; }
+    const { data: kn } = await admin.from('crm_slack_messages').select('channel_name').eq('channel_id', channel).eq('via', 'user').limit(1);
+    const viaUser = !!(kn && kn.length); if (viaUser) cname = kn![0].channel_name || cname;
     let kind: string | null = null, rid: string | null = null;
     if (m.thread_ts) {
       const { data: th } = await admin.from('crm_slack_threads').select('record_kind,record_id').eq('channel_id', channel).eq('thread_ts', String(m.thread_ts)).limit(1);
@@ -68,9 +70,11 @@ Deno.serve(async (req) => {
     }
     let body = await clean(m.text || '');
     if (Array.isArray(m.files) && m.files.length) body += (body ? '\n' : '') + m.files.map((f: any) => '[file: ' + (f.name || 'attachment') + ']').join(' ');
+    const { data: mineRows } = await admin.from('crm_slack_user_tokens').select('slack_user_id').eq('slack_user_id', String(m.user || '')).limit(1);
+    const isMine = !!(mineRows && mineRows.length);
     const { error } = await admin.from('crm_slack_messages').insert({
       channel_id: channel, channel_name: cname, channel_type: ctype, ts: String(m.ts), thread_ts: m.thread_ts ? String(m.thread_ts) : null,
-      direction: 'in', slack_user_id: String(m.user || ''), slack_user_name: await userName(String(m.user || '')), body, record_kind: kind, record_id: rid,
+      direction: isMine ? 'out' : 'in', slack_user_id: String(m.user || ''), slack_user_name: await userName(String(m.user || '')), sent_by: isMine ? await userName(String(m.user || '')) : null, body, via: viaUser ? 'user' : null, record_kind: kind, record_id: rid, read_at: isMine ? new Date().toISOString() : null,
     });
     if (error && !String(error.message).includes('duplicate')) { console.error('slack-events insert', error.message); return json({ ok: false, error: error.message }, 500); }
     return json({ ok: true, linked: !!kind });

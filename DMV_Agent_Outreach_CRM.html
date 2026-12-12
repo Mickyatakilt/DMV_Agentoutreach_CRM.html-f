@@ -16369,7 +16369,7 @@ function renderSlack(){
       +(sel.rec?'<button class="btn btn-secondary btn-sm" onclick="slOpenLead()">Open lead</button>':(sel.ctype!=='im'?'<button class="btn btn-secondary btn-sm" onclick="slBackfill(\''+esc(sel.channel)+'\')">Load earlier</button>':''))
       +'<button class="btn btn-secondary btn-sm ib-back" onclick="slBack()">&larr; Back</button></div>'
       +'<div class="ib-msgs" id="sl-msgs">'+sel.rows.map(slBubble).join('')+'</div>'
-      +((sel.rows[0].via==='user')?'<div class="ib-cmp"><div class="em2-sub">This is your own Slack DM, copied here to read. Reply to it in Slack.</div></div>':'<div class="ib-cmp"><textarea id="sl-text" class="form-input" placeholder="Write a message to '+esc(nm2.n)+'. It posts from the CRM bot with your name."></textarea><div style="display:flex;gap:8px;align-items:center"><span style="font-size:12px;color:var(--text3)">Posts in Slack right away</span><span style="flex:1"></span><span id="sl-err" style="color:#dc2626;font-size:12px;font-weight:600"></span><button id="sl-send" class="btn btn-primary btn-sm" onclick="slSend()">&#128172; Send</button></div></div>');
+      +'<div class="ib-cmp"><textarea id="sl-text" class="form-input" placeholder="Write a message to '+esc(nm2.n)+'. It posts from the CRM bot with your name."></textarea><div style="display:flex;gap:8px;align-items:center"><span style="font-size:12px;color:var(--text3)">'+(sel.rows[0].via==='user'?'Sends from your own Slack account':'Posts in Slack right away')+'</span><span style="flex:1"></span><span id="sl-err" style="color:#dc2626;font-size:12px;font-weight:600"></span><button id="sl-send" class="btn btn-primary btn-sm" onclick="slSend()">&#128172; Send</button></div></div>';
   }
   var st=slStatus||{};
   var dmBar=(slDm&&!slDm.connected)?'<div style="background:#f3e8ff;border:1px solid #d8b4fe;color:#581c87;border-radius:10px;padding:10px 14px;margin:8px 0;font-size:13px">Your DMs with Biruk, Zablon and their group are not copied yet. '+(slDm.connect_url?'<a href="'+esc(slDm.connect_url)+'" target="_blank" rel="noopener" style="font-weight:700;color:#581c87">Connect my Slack</a>':'Ask Claude for the connect link.')+'</div>':'';
@@ -16398,7 +16398,9 @@ async function slSend(){
   try{
     var body={action:'send',channel:g.channel,text:txt,client_id:slNewId()};
     if(g.rec){ body.record_kind=g.kind; body.record_id=String(g.id); body.thread_ts=g.rows[0].thread_ts||g.rows[0].ts; }
-    await slApi(body); await slLoad(); slBusy=false; renderSlack(); return;
+    if(g.rows[0].via==='user'){ var jd=await slDmApi({action:'send',channel:g.channel,text:txt,client_id:body.client_id}); if(jd.error) throw new Error(jd.error); }
+    else await slApi(body);
+    await slLoad(); slBusy=false; renderSlack(); return;
   }catch(e){ if(err) err.textContent=e.message+' \u2014 nothing was sent.'; }
   slBusy=false; if(btn){ btn.disabled=false; btn.textContent='\uD83D\uDCAC Send'; }
 }
