@@ -2802,6 +2802,7 @@ const SB_ITEMS = [
   {k:'dashboard', ic:'&#128202;', lb:'Dashboard',     sl:'Dashboard', soon:false},
   {k:'outreach',  ic:'&#128227;', lb:'CRM Outreach',  sl:'Outreach',  soon:false},
   {k:'inbox',     ic:'&#9993;&#65039;', lb:'Inbox',   sl:'Inbox',     soon:false},
+  {k:'slack',     ic:'&#128172;', lb:'Slack',   sl:'Slack',     soon:false},
   {k:'lists',     ic:'&#128199;', lb:'List Tracking', sl:'Lists',     soon:false},
   {k:'probate',   ic:'&#9878;&#65039;', lb:'Probate', sl:'Probate',   soon:false},
   {k:'fb',        ic:'&#128241;', lb:'Facebook Scrape', sl:'FB Scrape', soon:false},
@@ -2815,6 +2816,7 @@ function sidebarHTML(){
       +'<span class="crm-sb-ico">'+it.ic+'</span>'
       +'<span class="crm-sb-label">'+it.lb+'</span>'
       +(it.soon?'<span class="crm-sb-soon">SOON</span>':'')
+      +(it.k==='slack'?'<span id="sl-badge" class="ib-dot" style="margin-left:auto;display:'+(slUnread?'inline-flex':'none')+'">'+slUnread+'</span>':'')
     +'</div>';
   }).join('');
   return '<button class="crm-sb-burger" onclick="toggleSidebar()" aria-label="Menu">&#9776;</button>'
@@ -8083,7 +8085,7 @@ function sbItems(){
     return SB_ITEMS;
   }
   var allowed = Array.isArray(authProfile.sections) ? authProfile.sections : SB_STAFF_DEFAULT;
-  return (authProfile.role==='recipient'?[]:[{k:'mywork',ic:'&#128202;',lb:'Dashboard',sl:'Dashboard',soon:false}]).concat(SB_ITEMS.filter(function(it){ return allowed.indexOf(it.k)>=0 || (it.k==='inbox' && authProfile.role!=='recipient'); }));
+  return (authProfile.role==='recipient'?[]:[{k:'mywork',ic:'&#128202;',lb:'Dashboard',sl:'Dashboard',soon:false}]).concat(SB_ITEMS.filter(function(it){ return allowed.indexOf(it.k)>=0 || ((it.k==='inbox'||it.k==='slack') && authProfile.role!=='recipient'); }));
 }
 function sbSectionAllowed(k){ return sbItems().some(function(it){return it.k===k;}); }
 
@@ -9992,6 +9994,8 @@ function render(){
   emMount();   // floating Email button + unread reply count (every tab)
   fbrMount();  // floating Facebook Marketplace replies button + count (every tab)
   if(activeSection==='lists'){ renderLists(); return; }
+  slMount();
+  if(activeSection==='slack'){ renderSlack(); return; }
   if(activeSection==='inbox'){ renderInbox(); return; }
   if(activeSection==='dispo'){ renderDispo(); return; }
   if(activeSection==='jv'){ renderJvAgreements(); return; }
@@ -13657,7 +13661,7 @@ function renderDetailModal(){
           ${d4dOrigin(l)&&l.d4dStatus!=='muna'?'<button class="btn btn-sm" onclick="d4dSendMunaFromModal(\'lead\','+l.id+')" title="Send this property to Muna — moves it to the Send to Muna tab" style="background:#fff7ed;color:#c2410c;border:1px solid #fdba74;font-weight:700">&#10145;&#65039; Send to Muna</button>':''}
           <button class="btn btn-secondary btn-sm" onclick="openScheduleSmsModal('lead',${l.id})">&#128197; Schedule SMS</button>
           <button class="btn btn-secondary btn-sm" onclick="toggleSendToTeamMenu(this,'lead',${l.id})">&#128231; Send to Team</button>
-          <button class="btn btn-secondary btn-sm" onclick="toggleSendSlackMenu(this,'lead',${l.id})">&#128172; Send to Slack</button>
+          <button class="btn btn-secondary btn-sm" onclick="openSlackLead('lead',${l.id})">&#128172; Slack</button>
           <button class="btn btn-secondary btn-sm" onclick="closeModal()">Close</button>
           <button class="btn btn-primary" onclick="switchToEdit()">&#9999;&#65039; Edit</button>
         </div>
@@ -14552,7 +14556,7 @@ function openJVDetail(id){
     +emailOfferSectionHTML(l,'task')
     +renderAttachmentsSection('task', l.id)
     +renderActivityLog('task', l.id, l.activityLog)
-    +'</div>'+cmtPanelHTML('task', l.id)+'</div><div class="modal-footer"><button class="btn btn-danger btn-sm" onclick="deleteJVLead('+l.id+');closeModal()">&#128465; Delete</button>'+(d4dOrigin(l)&&l.d4dStatus!=='mail_queued'&&l.d4dStatus!=='mail_sent' && l.d4dStatus!=='muna'?'<button class="btn btn-sm" onclick="d4dSendMailFromModal(\'task\','+l.id+')" title="Queue this property for a direct-mail postcard/letter — moves it out of Tasks/Follow-Ups into the ✉️ Send Mail tab" style="background:#fdf4ff;color:#a21caf;border:1px solid #e9d5ff;font-weight:700">&#9993; Send Mail</button>':'')+(d4dOrigin(l)&&l.d4dStatus!=='muna'?'<button class="btn btn-sm" onclick="d4dSendMunaFromModal(\'task\','+l.id+')" title="Send this property to Muna — moves it out of Tasks/Follow-Ups into the Send to Muna tab" style="background:#fff7ed;color:#c2410c;border:1px solid #fdba74;font-weight:700">&#10145;&#65039; Send to Muna</button>':'')+'<button class="btn btn-secondary btn-sm" onclick="openScheduleSmsModal(\'task\','+l.id+')">&#128197; Schedule SMS</button><button class="btn btn-secondary btn-sm" onclick="toggleSendToTeamMenu(this,\'task\','+l.id+')">&#128231; Send to Team</button><button class="btn btn-secondary btn-sm" onclick="toggleSendSlackMenu(this,\'task\','+l.id+')">&#128172; Send to Slack</button><button class="btn btn-secondary btn-sm" onclick="closeModal()">Close</button><button class="btn btn-primary" onclick="openEditTask('+l.id+')">&#9999;&#65039; Edit</button></div></div></div>';
+    +'</div>'+cmtPanelHTML('task', l.id)+'</div><div class="modal-footer"><button class="btn btn-danger btn-sm" onclick="deleteJVLead('+l.id+');closeModal()">&#128465; Delete</button>'+(d4dOrigin(l)&&l.d4dStatus!=='mail_queued'&&l.d4dStatus!=='mail_sent' && l.d4dStatus!=='muna'?'<button class="btn btn-sm" onclick="d4dSendMailFromModal(\'task\','+l.id+')" title="Queue this property for a direct-mail postcard/letter — moves it out of Tasks/Follow-Ups into the ✉️ Send Mail tab" style="background:#fdf4ff;color:#a21caf;border:1px solid #e9d5ff;font-weight:700">&#9993; Send Mail</button>':'')+(d4dOrigin(l)&&l.d4dStatus!=='muna'?'<button class="btn btn-sm" onclick="d4dSendMunaFromModal(\'task\','+l.id+')" title="Send this property to Muna — moves it out of Tasks/Follow-Ups into the Send to Muna tab" style="background:#fff7ed;color:#c2410c;border:1px solid #fdba74;font-weight:700">&#10145;&#65039; Send to Muna</button>':'')+'<button class="btn btn-secondary btn-sm" onclick="openScheduleSmsModal(\'task\','+l.id+')">&#128197; Schedule SMS</button><button class="btn btn-secondary btn-sm" onclick="toggleSendToTeamMenu(this,\'task\','+l.id+')">&#128231; Send to Team</button><button class="btn btn-secondary btn-sm" onclick="openSlackLead(\'task\','+l.id+')">&#128172; Slack</button><button class="btn btn-secondary btn-sm" onclick="closeModal()">Close</button><button class="btn btn-primary" onclick="openEditTask('+l.id+')">&#9999;&#65039; Edit</button></div></div></div>';
   nciMount('task', l.id);
   mountGhlSms('task', l.id);
   cmtMount('task', l.id);
@@ -16261,6 +16265,177 @@ function toggleSendToTeamMenu(btn, kind, id){
     });
   },0);
 }
+// =================== Slack (two-way): Slack tab + per-lead thread ===================
+var SLACK_API_URL = SUPABASE_URL + '/functions/v1/slack-api';
+var slRows=null, slSel='', slQ='', slBusy=false, slErr='', slChans=null, slStatus=null, slUnread=0;
+async function slApi(body){
+  await authRefreshIfNeeded();
+  var go=function(){ return fetch(SLACK_API_URL,{method:'POST',headers:{'apikey':SUPABASE_KEY,'Authorization':'Bearer '+sbAuthToken(),'Content-Type':'application/json'},body:JSON.stringify(body)}); };
+  var r=await go(); if(r.status===401 && await authForceRefresh()){ r=await go(); }
+  var j=await r.json().catch(function(){return {};});
+  if(!r.ok) throw new Error(j.error||('Request failed ('+r.status+')'));
+  return j;
+}
+async function slLoad(){
+  try{ slRows=await sbFetch('crm_slack_messages?select=*&order=created_at.desc&limit=800')||[]; slErr=''; }
+  catch(e){ slErr=String((e&&e.message)||e).slice(0,200); if(slRows===null) slRows=[]; }
+  slUnread=(slRows||[]).filter(function(r){return r.direction==='in' && !r.read_at;}).length;
+  var b=document.getElementById('sl-badge'); if(b){ b.textContent=slUnread>99?'99+':String(slUnread); b.style.display=slUnread?'inline-flex':'none'; }
+}
+function slMount(){
+  if(authProfile && authProfile.role==='recipient') return;
+  if(window.__slTimer) return; window.__slTimer=true;
+  slLoad(); setInterval(async function(){
+    var ta=document.getElementById('sl-text'); if(slBusy || (ta && (document.activeElement===ta || ta.value))) { return; }
+    await slLoad(); if(activeSection==='slack') renderSlack(); var m=document.getElementById('slm-msgs'); if(m && document.getElementById('slm-wrap')) slLeadRender();
+  },20000);
+}
+function slLead(kind,id){
+  var s=String(id);
+  if(kind==='lead'){ var l=(typeof leads!=='undefined'?leads:[]).find(function(x){return String(x.id)===s;}); return {n:l?(l.name||l.ownerName||'Lead #'+s):'Lead #'+s,a:l?(l.address||''):''}; }
+  var t=(typeof jvLeads!=='undefined'?jvLeads:[]).find(function(x){return String(x.id)===s;}); return {n:t?(t.name||'Task #'+s):'Task #'+s,a:t?(t.location||''):''};
+}
+function slGroups(){
+  var m={}, order=[];
+  (slRows||[]).forEach(function(r){
+    var k=r.record_kind?('rec:'+r.record_kind+':'+r.record_id):('ch:'+r.channel_id);
+    if(!m[k]){ m[k]={key:k,rec:!!r.record_kind,kind:r.record_kind,id:r.record_id,channel:r.channel_id,ctype:r.channel_type,cname:r.channel_name,rows:[],unread:0}; order.push(k); }
+    m[k].rows.push(r); if(r.direction==='in' && !r.read_at) m[k].unread++;
+  });
+  return order.map(function(k){ var g=m[k]; g.rows.sort(function(a,b){return Number(a.ts)-Number(b.ts);}); g.last=g.rows[g.rows.length-1]; return g; })
+    .sort(function(a,b){ return Number(b.last.ts)-Number(a.last.ts); });
+}
+function slName(g){
+  if(g.rec){ var l=slLead(g.kind,g.id); return {n:l.n,a:l.a,tag:'Lead thread'}; }
+  if(g.ctype==='im') return {n:g.cname||'Direct message',a:'',tag:'Direct message'};
+  return {n:(g.ctype==='group'?'':'#')+(g.cname||g.channel),a:'',tag:g.ctype==='group'?'Private':'Channel'};
+}
+function slBubble(r){
+  var isIn=r.direction==='in', who=isIn?(r.slack_user_name||'Slack'):('You'+(r.sent_by?' ('+r.sent_by+')':''));
+  return '<div class="cv-b '+(isIn?'cv-in':'cv-out')+'"><div class="cv-m"><span class="cv-tag '+(isIn?'cv-tag-in':'cv-tag-out')+'">'+(isIn?'SLACK':'SENT')+'</span>'+esc(who)+' &middot; '+esc(fmtSmsTime(new Date(Number(r.ts)*1000).toISOString()))+(isIn&&!r.read_at?'<span class="cv-new">NEW</span>':'')+'</div>'+esc(String(r.body||''))+'</div>';
+}
+async function slMarkRead(rows){
+  var ids=rows.filter(function(r){return r.direction==='in' && !r.read_at;}).map(function(r){return r.id;}); if(!ids.length) return;
+  try{ var now=new Date().toISOString(); await sbFetch('crm_slack_messages?id=in.('+ids.join(',')+')','PATCH',{read_at:now}); (slRows||[]).forEach(function(r){ if(ids.indexOf(r.id)>-1) r.read_at=now; }); await slLoad(); }catch(e){}
+}
+function slNewId(){ return (window.crypto&&crypto.randomUUID)?crypto.randomUUID():('s'+Date.now()+Math.random().toString(16).slice(2)); }
+function renderSlack(){
+  var host=document.getElementById('section-main'); if(!host) return;
+  if(slRows===null){
+    host.innerHTML='<div class="lt-wrap"><div class="lt-head"><div><h2>&#128172; Slack</h2></div></div><div style="padding:40px;text-align:center;color:var(--text4);font-size:13px">Loading&hellip;</div></div>';
+    slLoad().then(function(){ if(activeSection==='slack') renderSlack(); }); return;
+  }
+  if(slStatus===null){ slStatus={pending:true}; slApi({action:'status'}).then(function(j){ slStatus=j; if(activeSection==='slack') renderSlack(); }).catch(function(e){ slStatus={ok:false,error:e.message}; if(activeSection==='slack') renderSlack(); }); }
+  var q=slQ.trim().toLowerCase(), all=slGroups();
+  var groups=all.filter(function(g){ if(!q) return true; var nm=slName(g); return (nm.n+' '+nm.a+' '+g.rows.map(function(r){return (r.slack_user_name||'')+' '+r.body;}).join(' ')).toLowerCase().indexOf(q)>=0; });
+  var sel=all.find(function(g){return g.key===slSel;});
+  var list=groups.length?groups.map(function(g){
+    var nm=slName(g), ini=(nm.n||'?').replace(/[^A-Za-z0-9 ]/g,'').trim().split(/\s+/).slice(0,2).map(function(w){return w.charAt(0).toUpperCase();}).join('')||'#';
+    var pv=(g.last.direction==='out'?'You: ':(g.last.slack_user_name?g.last.slack_user_name+': ':''))+String(g.last.body||'').replace(/\s+/g,' ').slice(0,80);
+    return '<div class="ib-it'+(g.unread?' unr':'')+(g.key===slSel?' sel':'')+'" onclick="slOpen(\''+esc(g.key).replace(/'/g,"\\'")+'\')"><div class="ib-av">'+esc(ini)+'</div><div style="min-width:0;flex:1"><div class="ib-n"><span>'+esc(nm.n)+(g.unread?'<span class="ib-dot">'+g.unread+'</span>':'')+'</span><span class="ib-t">'+esc(fmtSmsTime(new Date(Number(g.last.ts)*1000).toISOString()))+'</span></div><div class="ib-p">'+esc(nm.tag)+' &middot; '+esc(pv)+'</div></div></div>';
+  }).join(''):'<div class="ib-empty">No Slack messages yet.<br>Invite the CRM bot to a channel in Slack (<b>/invite @MEstate CRM</b>), or press <b>New message</b>.</div>';
+  var thread='<div class="ib-empty">Pick a conversation on the left, or press <b>New message</b>.</div>';
+  if(sel){
+    var nm2=slName(sel), th=sel.rows.filter(function(r){return r.thread_ts;})[0];
+    var replyTs=sel.rec?(sel.rows[0].thread_ts||sel.rows[0].ts):null;
+    thread='<div class="ib-hd"><b>'+esc(nm2.n)+'</b><span style="font-size:12px;color:var(--text3)">'+esc(nm2.a||nm2.tag)+'</span><span style="flex:1"></span>'
+      +(sel.rec?'<button class="btn btn-secondary btn-sm" onclick="slOpenLead()">Open lead</button>':(sel.ctype!=='im'?'<button class="btn btn-secondary btn-sm" onclick="slBackfill(\''+esc(sel.channel)+'\')">Load earlier</button>':''))
+      +'<button class="btn btn-secondary btn-sm ib-back" onclick="slBack()">&larr; Back</button></div>'
+      +'<div class="ib-msgs" id="sl-msgs">'+sel.rows.map(slBubble).join('')+'</div>'
+      +'<div class="ib-cmp"><textarea id="sl-text" class="form-input" placeholder="Write a message to '+esc(nm2.n)+'. It posts from the CRM bot with your name."></textarea><div style="display:flex;gap:8px;align-items:center"><span style="font-size:12px;color:var(--text3)">Posts in Slack right away</span><span style="flex:1"></span><span id="sl-err" style="color:#dc2626;font-size:12px;font-weight:600"></span><button id="sl-send" class="btn btn-primary btn-sm" onclick="slSend()">&#128172; Send</button></div></div>';
+  }
+  var st=slStatus||{};
+  var banner=(st.pending||st.ok)?'':'<div style="background:#fef3c7;border:1px solid #fcd34d;color:#92400e;border-radius:10px;padding:10px 14px;margin:8px 0;font-size:13px">'+(st.error&&/token|connected/i.test(st.error)?'Slack is not connected yet. Add the bot token + signing secret (see the setup steps), then reload.':'Slack check failed: '+esc(st.error||'unknown'))+'</div>';
+  host.innerHTML='<div class="lt-wrap"><div class="lt-head"><div><h2>&#128172; Slack</h2><p style="margin:2px 0 0;color:var(--text3);font-size:13px">'+(st.ok?'Connected to <b>'+esc(st.team||'Slack')+'</b> as '+esc(st.bot||'bot')+'. ':'')+'Messages from the channels the CRM bot is in, DMs to it, and every lead thread.</p></div><button class="btn btn-primary btn-sm" onclick="slNewMsg()">&#10133; New message</button></div>'
+    +banner+(slErr?'<div style="color:#dc2626;font-weight:700;font-size:13px;margin:6px 0">Could not refresh: '+esc(slErr)+'</div>':'')
+    +'<div class="ib-wrap'+(sel?' ib-open':'')+'"><div class="ib-ls"><div class="ib-tools"><input class="form-input" id="sl-q" placeholder="Search Slack" value="'+esc(slQ)+'" oninput="slSetQ(this.value)"></div><div class="ib-list">'+list+'</div></div><div class="ib-th">'+thread+'</div></div></div>';
+  var m=document.getElementById('sl-msgs'); if(m) m.scrollTop=m.scrollHeight;
+}
+function slSetQ(v){ slQ=v; var pos=v.length; renderSlack(); var q=document.getElementById('sl-q'); if(q){ q.focus(); q.setSelectionRange(pos,pos); } }
+function slBack(){ slSel=''; renderSlack(); }
+async function slOpen(key){ slSel=key; renderSlack(); var g=slGroups().find(function(x){return x.key===key;}); if(g){ await slMarkRead(g.rows); if(activeSection==='slack' && slSel===key) renderSlack(); } }
+function slOpenLead(){
+  var g=slGroups().find(function(x){return x.key===slSel;}); if(!g||!g.rec) return;
+  var rid=isNaN(+g.id)?g.id:+g.id;
+  var found=(g.kind==='task'?(typeof jvLeads!=='undefined'?jvLeads:[]):(typeof leads!=='undefined'?leads:[])).some(function(x){return String(x.id)===String(rid);});
+  if(!found){ showToast('That lead can no longer be found.','error'); return; }
+  try{ if(g.kind==='task') openJVDetail(rid); else openDetail(rid); }catch(e){ showToast('Could not open that lead','error'); }
+}
+async function slSend(){
+  if(slBusy) return;
+  var g=slGroups().find(function(x){return x.key===slSel;}); if(!g) return;
+  var txt=((document.getElementById('sl-text')||{}).value||'').trim(), err=document.getElementById('sl-err'), btn=document.getElementById('sl-send');
+  if(err) err.textContent=''; if(!txt){ if(err) err.textContent='Write a message first.'; return; }
+  slBusy=true; if(btn){ btn.disabled=true; btn.textContent='Sending\u2026'; }
+  try{
+    var body={action:'send',channel:g.channel,text:txt,client_id:slNewId()};
+    if(g.rec){ body.record_kind=g.kind; body.record_id=String(g.id); body.thread_ts=g.rows[0].thread_ts||g.rows[0].ts; }
+    await slApi(body); await slLoad(); slBusy=false; renderSlack(); return;
+  }catch(e){ if(err) err.textContent=e.message+' \u2014 nothing was sent.'; }
+  slBusy=false; if(btn){ btn.disabled=false; btn.textContent='\uD83D\uDCAC Send'; }
+}
+async function slBackfill(ch){
+  try{ var j=await slApi({action:'backfill',channel:ch}); await slLoad(); renderSlack(); showToast('Loaded '+(j.added||0)+' earlier messages','success'); }
+  catch(e){ showToast(e.message,'error'); }
+}
+// ---- New message: pick a channel the bot is in, write, send ----
+async function slChannels(force){ if(slChans && !force) return slChans; var j=await slApi({action:'channels'}); slChans=j.channels||[]; return slChans; }
+async function slNewMsg(){
+  document.getElementById('modal-container').innerHTML='<div class="modal-overlay" onclick="if(event.target===this)closeModal()"><div class="modal" style="max-width:480px"><div class="modal-header"><div class="modal-title">&#128172; New Slack message</div><button class="modal-close-btn" onclick="closeModal()">&#10005;</button></div><div class="modal-body" id="slnm-body"><div style="color:var(--text3);font-size:13px">Loading channels&hellip;</div></div></div></div>';
+  try{
+    var ch=await slChannels(true), mem=ch.filter(function(c){return c.member;});
+    var opts=mem.map(function(c){return '<option value="'+esc(c.id)+'">'+(c.private?'\uD83D\uDD12 ':'#')+esc(c.name)+'</option>';}).join('');
+    var other=ch.length-mem.length;
+    document.getElementById('slnm-body').innerHTML=(mem.length?'<label style="font-size:12px;font-weight:700">Channel</label><select id="slnm-ch" class="form-input" style="width:100%;margin:4px 0 10px">'+opts+'</select><textarea id="slnm-text" class="form-input" style="width:100%;min-height:90px" placeholder="Message"></textarea><div id="slnm-err" style="color:#dc2626;font-size:12px;font-weight:600;margin-top:6px"></div><div style="text-align:right;margin-top:10px"><button id="slnm-go" class="btn btn-primary" onclick="slNewMsgSend()">Send</button></div>':'<div style="font-size:13px">The CRM bot is not in any channel yet. In Slack, open a channel and type <b>/invite @MEstate CRM</b>, then try again.</div>')+(other>0?'<div style="font-size:11.5px;color:var(--text3);margin-top:8px">'+other+' more channel'+(other>1?'s':'')+' exist where the bot is not a member.</div>':'');
+  }catch(e){ document.getElementById('slnm-body').innerHTML='<div style="color:#dc2626;font-size:13px">'+esc(e.message)+'</div>'; }
+}
+async function slNewMsgSend(){
+  var ch=(document.getElementById('slnm-ch')||{}).value, txt=((document.getElementById('slnm-text')||{}).value||'').trim(), err=document.getElementById('slnm-err'), b=document.getElementById('slnm-go');
+  if(!txt){ err.textContent='Write a message first.'; return; }
+  b.disabled=true; b.textContent='Sending\u2026';
+  try{ await slApi({action:'send',channel:ch,text:txt,client_id:slNewId()}); await slLoad(); closeModal(); slSel='ch:'+ch; if(activeSection!=='slack') setSection('slack'); else renderSlack(); showToast('Sent to Slack','success'); }
+  catch(e){ err.textContent=e.message; b.disabled=false; b.textContent='Send'; }
+}
+// ---- Slack thread on one lead/task (button in the lead popup) ----
+var slLeadCtx=null;
+async function openSlackLead(kind,id){
+  slLeadCtx={kind:kind,id:String(id),th:null,chans:null,err:''};
+  document.getElementById('modal-container').innerHTML='<div class="modal-overlay" onclick="if(event.target===this)closeModal()"><div class="modal" id="slm-wrap" style="max-width:560px"><div class="modal-header"><div class="modal-title">&#128172; Slack thread</div><button class="modal-close-btn" onclick="closeModal()">&#10005;</button></div><div class="modal-body" id="slm-body"><div style="color:var(--text3);font-size:13px">Loading&hellip;</div></div></div></div>';
+  try{
+    var t=await sbFetch('crm_slack_threads?record_kind=eq.'+kind+'&record_id=eq.'+encodeURIComponent(String(id))+'&select=*&limit=1'); slLeadCtx.th=(t&&t[0])||null;
+    if(!slLeadCtx.th){ try{ slLeadCtx.chans=(await slChannels(false)).filter(function(c){return c.member;}); }catch(e){ slLeadCtx.err=e.message; } }
+    await slLoad();
+  }catch(e){ slLeadCtx.err=e.message; }
+  slLeadRender();
+}
+function slLeadRender(){
+  var c=slLeadCtx, body=document.getElementById('slm-body'); if(!c||!body) return;
+  var l=slLead(c.kind,c.id), head='<div style="font-weight:700;margin-bottom:2px">'+esc(l.n)+'</div><div style="font-size:12px;color:var(--text3);margin-bottom:10px">'+esc(l.a)+'</div>';
+  if(!c.th){
+    var opts=(c.chans||[]).map(function(x){return '<option value="'+esc(x.id)+'">'+(x.private?'\uD83D\uDD12 ':'#')+esc(x.name)+'</option>';}).join('');
+    body.innerHTML=head+(c.err?'<div style="color:#dc2626;font-size:13px;margin-bottom:8px">'+esc(c.err)+'</div>':'')+((c.chans&&c.chans.length)?'<div style="font-size:13px;margin-bottom:8px">No Slack thread yet. Pick a channel to post this '+(c.kind==='task'?'task':'lead')+' in. Replies in that thread will show here.</div><select id="slm-ch" class="form-input" style="width:100%;margin-bottom:10px">'+opts+'</select><div id="slm-err" style="color:#dc2626;font-size:12px;font-weight:600"></div><div style="text-align:right"><button id="slm-go" class="btn btn-primary" onclick="slLeadStart()">Start Slack thread</button></div>':'<div style="font-size:13px">The CRM bot is not in any Slack channel yet. In Slack type <b>/invite @MEstate CRM</b> in a channel, then reopen this.</div>');
+    return;
+  }
+  var rows=(slRows||[]).filter(function(r){return r.record_kind===c.kind && String(r.record_id)===c.id;}).sort(function(a,b){return Number(a.ts)-Number(b.ts);});
+  slMarkRead(rows);
+  body.innerHTML=head+'<div style="font-size:11.5px;color:var(--text3);margin-bottom:6px">Thread in <b>#'+esc(c.th.channel_name||c.th.channel_id)+'</b></div><div id="slm-msgs" class="ib-msgs" style="max-height:320px;border:1px solid var(--border);border-radius:10px">'+(rows.length?rows.map(slBubble).join(''):'<div class="ib-empty">No messages yet.</div>')+'</div>'
+    +'<textarea id="slm-text" class="form-input" style="width:100%;min-height:70px;margin-top:10px" placeholder="Write a reply in the Slack thread"></textarea><div style="display:flex;align-items:center;gap:8px;margin-top:8px"><span id="slm-err" style="color:#dc2626;font-size:12px;font-weight:600;flex:1"></span><button id="slm-go" class="btn btn-primary btn-sm" onclick="slLeadSend()">&#128172; Send</button></div>';
+  var m=document.getElementById('slm-msgs'); if(m) m.scrollTop=m.scrollHeight;
+}
+async function slLeadStart(){
+  var c=slLeadCtx, ch=(document.getElementById('slm-ch')||{}).value, err=document.getElementById('slm-err'), b=document.getElementById('slm-go'); if(!ch) return;
+  b.disabled=true; b.textContent='Starting\u2026';
+  try{ var j=await slApi({action:'start_thread',record_kind:c.kind,record_id:c.id,channel:ch}); c.th=j.thread; await slLoad(); slLeadRender(); }
+  catch(e){ err.textContent=e.message; b.disabled=false; b.textContent='Start Slack thread'; }
+}
+async function slLeadSend(){
+  var c=slLeadCtx, ta=document.getElementById('slm-text'), txt=((ta||{}).value||'').trim(), err=document.getElementById('slm-err'), b=document.getElementById('slm-go');
+  if(!txt){ err.textContent='Write a message first.'; return; }
+  b.disabled=true; b.textContent='Sending\u2026';
+  try{ await slApi({action:'send',channel:c.th.channel_id,thread_ts:c.th.thread_ts,record_kind:c.kind,record_id:c.id,text:txt,client_id:slNewId()}); await slLoad(); slLeadRender(); }
+  catch(e){ err.textContent=e.message+' \u2014 nothing was sent.'; b.disabled=false; b.textContent='\uD83D\uDCAC Send'; }
+}
+
 // ---- Send to Slack: a floating dropdown of admin-configured Slack destinations (each backed
 // by a Slack Incoming Webhook URL that never reaches the browser — see send-to-slack edge fn).
 async function toggleSendSlackMenu(btn, kind, id){
