@@ -5623,7 +5623,7 @@ function pbToggleStar(n){ pbStars[n]=!pbStars[n]; renderProbate(); }
 function pbStarLabel(){ return pbStars[5]&&pbStars[4]?'4-5star':(pbStars[5]?'5star':(pbStars[4]?'4star':'')); }
 const PB_PATH='crm_probate';
 const PB_STATES=['MD','SC','DC','VA','GA','TX','NC'];   // states offered in the sync dialog
-const PB_STATE_NAMES={MD:'Maryland',SC:'South Carolina',DC:'Washington DC',VA:'Virginia',GA:'Georgia',TX:'Texas',NC:'North Carolina',OH:'Ohio',IN:'Indiana',FL:'Florida'};
+const PB_STATE_NAMES={LAND:'\uD83C\uDFDE Land (vacant lots, out-of-state owners, 10+ yrs)',MD:'Maryland',SC:'South Carolina',DC:'Washington DC',VA:'Virginia',GA:'Georgia',TX:'Texas',NC:'North Carolina',OH:'Ohio',IN:'Indiana',FL:'Florida'};
 function pbStateName(s){ return PB_STATE_NAMES[s]||s||'Unknown'; }
 
 function pbFromDb(r){ return {
@@ -6063,7 +6063,8 @@ function pbRenderArea(){
   }
   // Group the date-batches under one section per STATE (biggest state first).
   var stateKeys={}, stateTotal={};
-  keys.forEach(function(k){ var st=k.split('|')[0]; (stateKeys[st]=stateKeys[st]||[]).push(k); stateTotal[st]=(stateTotal[st]||0)+groups[k].length; });
+  // Land leads (state label "TX LAND", "FL LAND"...) all sit under ONE "Land" section; each state+date is its own tile inside it.
+  keys.forEach(function(k){ var st0=k.split('|')[0]; var st=/ LAND$/.test(st0)?'LAND':st0; (stateKeys[st]=stateKeys[st]||[]).push(k); stateTotal[st]=(stateTotal[st]||0)+groups[k].length; });
   var states=Object.keys(stateKeys).sort(function(a,b){ return (stateTotal[b]-stateTotal[a]) || a.localeCompare(b); });
   var multi = states.length>1; // only show section chrome when more than one state is in view
   var html=states.map(function(st){
