@@ -9395,9 +9395,17 @@ function emPlace(){
   var b=Math.max(22, window.innerHeight-top+12);
   fab.style.bottom=b+'px'; if(pan) pan.style.bottom=(b+62)+'px'; var tt=document.getElementById('em-toast'); if(tt) tt.style.bottom=(b+62)+'px';
 }
+function emMyKey(){
+  var e=String((authProfile&&authProfile.email)||'').toLowerCase(), n=String((authProfile&&authProfile.name)||'').toLowerCase();
+  if(e==='birukmestate@gmail.com'||n==='biruk') return 'biruk';
+  if(e==='mickyatakilt@gmail.com'||n==='mike'||n==='micky') return 'micky';
+  return '';
+}
 async function emLoad(){
   try{
     var rows=await sbFetch('crm_emails_unread?select=*&order=created_at.desc&limit=50')||[];
+    // each person is notified only about replies to emails THEY sent (Mike = micky, Biruk = biruk); unassigned replies stay in the Inbox tab
+    var me=emMyKey(); rows=rows.filter(function(r){ return me && r.sender_key===me; });
     var prev=emSeen; emItems=rows; emErr='';
     emSeen=rows.length;
   }catch(e){ emErr=String((e&&e.message)||e).slice(0,160); }
