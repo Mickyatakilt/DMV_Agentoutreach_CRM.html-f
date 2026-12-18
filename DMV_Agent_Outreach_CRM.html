@@ -881,6 +881,17 @@ let APPS_SCRIPT_URL = localStorage.getItem('crm_script_url') || '';
 const RAW_DATA = []; // seed removed for security: live data comes from Supabase; offline fallback is empty
 
 
+// Local cache is best-effort. If the browser's ~5MB localStorage is full, a throw here used to abort
+// saves BEFORE the Supabase write (leads not added, follow-up dates not saved) and made loadFromSupabase
+// fall back to a stale cached copy. Never let the cache break the cloud save.
+function lsSafeSet(k,v){
+  try{ localStorage.setItem(k,v); return true; }
+  catch(e){
+    try{ localStorage.removeItem(k); }catch(_){}
+    if(!window.__lsWarned){ window.__lsWarned=true; console.warn('localStorage full -- local cache skipped, cloud is source of truth',e); }
+    return false;
+  }
+}
 const SUPABASE_URL = "https://jwctfsapxrdzznjaaufo.supabase.co";
 // Hardcoded (not window.location.href) so shared links always point to the real live site,
 // even if this file is opened locally from Downloads/Desktop for testing.
@@ -1543,7 +1554,7 @@ async function saveScheduledSms(kind, id){
       l.activityLog.push({type:'SMS Scheduled', by:(currentUser&&currentUser.name)||'Team',
         at:new Date().toISOString(), note:'Auto-send '+fmtSchedEt(sendAtIso)+' — "'+body.slice(0,80)+(body.length>80?'…':'')+'"'});
       if(kind==='task'){ saveJV(); saveJVToSupabase(l); }
-      else { localStorage.setItem('crm_leads', JSON.stringify(leads)); saveLeadToSupabase(l); }
+      else { lsSafeSet('crm_leads', JSON.stringify(leads)); saveLeadToSupabase(l); }
     } catch(e){}
     closeModal();
     showToast('📅 Text scheduled for '+fmtSchedEt(sendAtIso),'success');
@@ -1646,7 +1657,7 @@ async function botFuSendEmails(){
       } else bad.push((addr||l.id)+': '+(j.reason||j.detail||('HTTP '+resp.status)));
     } catch(e){ bad.push((addr||l.id)+': '+e.message); }
   }
-  localStorage.setItem('crm_leads', JSON.stringify(leads));
+  lsSafeSet('crm_leads', JSON.stringify(leads));
   showToast(ok+' email'+(ok===1?'':'s')+' sent'+(bad.length?', '+bad.length+' failed':''), bad.length?'warning':'success');
   if(bad.length) alert('These did not send:\n\n'+bad.join('\n'));
   renderBotFuTab('finished');
@@ -1939,7 +1950,7 @@ async function cacheGhlContactId(phone, id){
         if(l && l.phone && !l.ghlContactId && ghlNormPhone(l.phone)===ten){ l.ghlContactId = id; touchedJV.push(l); }
       });
     }
-    try { localStorage.setItem('crm_leads', JSON.stringify(leads)); } catch(e){}
+    try { lsSafeSet('crm_leads', JSON.stringify(leads)); } catch(e){}
     for(var i=0;i<touched.length;i++){
       try { await saveLeadToSupabase(touched[i]); } catch(e){}
     }
@@ -2113,7 +2124,7 @@ async function loadFromSupabase() {
     if (rows && rows.length > 0) {
       // Cloud has data -- always use cloud as source of truth
       leads = rows.map(fromRow);
-      localStorage.setItem('crm_leads', JSON.stringify(leads));
+      lsSafeSet('crm_leads', JSON.stringify(leads));
       showSyncStatus('synced');
       try{ if(typeof listingBootLoad==='function') listingBootLoad(); }catch(e){}
       return true;
@@ -2348,8 +2359,8 @@ let dupTarget = null;
 let selectedLeads = new Set();
 var nwSelected = new Set();   // Nationwide tab bulk selection (Listing bot text)
 
-function save(){localStorage.setItem('crm_leads',JSON.stringify(leads));}
-function saveJV(){localStorage.setItem('crm_jv_leads',JSON.stringify(jvLeads));}
+function save(){lsSafeSet('crm_leads',JSON.stringify(leads));}
+function saveJV(){lsSafeSet('crm_jv_leads',JSON.stringify(jvLeads));}
 function saveUser(u){currentUser=u;localStorage.setItem('crm_user',JSON.stringify(u));}
 
 // -- FILE ATTACHMENTS ----------------------------------------------------------
@@ -12067,7 +12078,7 @@ async function d4dBotRefresh(){
       // the bot ticks the Texts circles on the server: pull the fresh phone ladder into the local lead
       if(st && st.phones && l && JSON.stringify(l.phones||null)!==JSON.stringify(st.phones)){ l.phones=st.phones; changed=true; }
     });
-    if(changed){ try{ localStorage.setItem('crm_leads', JSON.stringify(leads)); }catch(e){} }
+    if(changed){ try{ lsSafeSet('crm_leads', JSON.stringify(leads)); }catch(e){} }
   }catch(e){ /* offline: leave chips as they are */ }
   finally{ d4dBotBusy=false; }
 }
@@ -12746,7 +12757,7 @@ async function sendToReview(kind, id){
   l.reviewSentBy = (currentUser && currentUser.name) || 'Team';
   l.reviewSentAt = new Date().toISOString();
   if(kind==='task'){ saveJV(); render(); await saveJVToSupabase(l); }
-  else { localStorage.setItem('crm_leads', JSON.stringify(leads)); render(); await saveLeadToSupabase(l); }
+  else { lsSafeSet('crm_leads', JSON.stringify(leads)); render(); await saveLeadToSupabase(l); }
   showToast('Added to Review queue','success');
 }
 // 🔥 Hot toggle on a Review row — flags a lead to come back to; the row turns red IN PLACE
@@ -13506,7 +13517,7 @@ function plCount(p){ return Math.min(p.texts||0,PL_TEXTS)+Math.min(p.calls||0,PL
 function plDone(p){ return (p.texts||0)>=PL_TEXTS && (p.calls||0)>=PL_CALLS; }
 function plNext(list){ for(var i=1;i<list.length;i++){ if(list[i].status!=='wrong') return i; } return -1; }
 function plLead(id){ return leads.find(function(x){return x.id===id;}); }
-function plSave(l){ localStorage.setItem('crm_leads', JSON.stringify(leads)); saveLeadToSupabase(l); }
+function plSave(l){ lsSafeSet('crm_leads', JSON.stringify(leads)); saveLeadToSupabase(l); }
 function plBits(p,kind){
   var key=kind==='text'?'tx':'cl', cnt=kind==='text'?(p.texts||0):(p.calls||0), len=kind==='text'?PL_TEXTS:PL_CALLS;
   if(!Array.isArray(p[key])){ p[key]=[]; for(var i=0;i<len;i++) p[key].push(i<cnt?1:0); }
@@ -14191,7 +14202,7 @@ function unshareRecord(kind,id){
     var l = leads.find(function(x){return x.id===id;});
     if(!l) return;
     l.shared=false; l.sharedAt=''; l.sharedWith='';
-    localStorage.setItem('crm_leads', JSON.stringify(leads)); saveLeadToSupabase(l);
+    lsSafeSet('crm_leads', JSON.stringify(leads)); saveLeadToSupabase(l);
   }
 }
 function sentOutDeleteOne(kind,id){
@@ -15009,7 +15020,7 @@ function logActivity(kind, id, type, note){
   if(!l.activityLog) l.activityLog=[];
   l.activityLog.push({type:type, by:currentUser.name, at:new Date().toISOString(), note:note||''});
   if(kind==='task'){ saveJV(); saveJVToSupabase(l); }
-  else { localStorage.setItem('crm_leads', JSON.stringify(leads)); saveLeadToSupabase(l); }
+  else { lsSafeSet('crm_leads', JSON.stringify(leads)); saveLeadToSupabase(l); }
   var noteInput = document.getElementById(kind==='task'?'jv-activity-note':'lead-activity-note');
   if(noteInput) noteInput.value='';
   if(kind==='task') openJVDetail(id); else { modalLead=l; renderDetailModal(); }
@@ -15028,7 +15039,7 @@ function deleteActivityEntry(kind, id, index){
   var pos = l.activityLog.indexOf(target);
   if(pos>-1) l.activityLog.splice(pos,1);
   if(kind==='task'){ saveJV(); saveJVToSupabase(l); }
-  else { localStorage.setItem('crm_leads', JSON.stringify(leads)); saveLeadToSupabase(l); }
+  else { lsSafeSet('crm_leads', JSON.stringify(leads)); saveLeadToSupabase(l); }
   if(kind==='task') openJVDetail(id); else { modalLead=l; renderDetailModal(); }
   showToast('Log entry removed','success');
 }
@@ -15896,10 +15907,10 @@ function saveContactEmailOnRecord(ctx, to){
   rec.contactEmail = to;
   rec.lastEmailedTo = to;
   if(ctx.list==='jv'){
-    localStorage.setItem('crm_jv_leads', JSON.stringify(jvLeads));
+    lsSafeSet('crm_jv_leads', JSON.stringify(jvLeads));
     saveJVToSupabase(rec);
   } else {
-    localStorage.setItem('crm_leads', JSON.stringify(leads));
+    lsSafeSet('crm_leads', JSON.stringify(leads));
     saveLeadToSupabase(rec);
   }
 }
@@ -16662,7 +16673,7 @@ function sendLeadEmailNow(kind, id, memberIdx){
       sharedLead.needsReview = true;
       sharedLead.reviewSentBy = (currentUser&&currentUser.name)||'Team';
       sharedLead.reviewSentAt = new Date().toISOString();
-      localStorage.setItem('crm_leads', JSON.stringify(leads));
+      lsSafeSet('crm_leads', JSON.stringify(leads));
       saveLeadToSupabase(sharedLead);
     }
   } else if(kind==='task' && id!==null){
@@ -16813,7 +16824,7 @@ async function initFullApp() {
         // Only re-render if data actually changed
         if(JSON.stringify(newLeads) !== JSON.stringify(leads)) {
           leads = newLeads;
-          localStorage.setItem('crm_leads', JSON.stringify(leads));
+          lsSafeSet('crm_leads', JSON.stringify(leads));
           showSyncStatus('synced');
           computePendingActivity();
           render();
