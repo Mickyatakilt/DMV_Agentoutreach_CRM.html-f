@@ -80,6 +80,14 @@ Deno.serve(async (req) => {
     // mail written straight to micky@ / biruk@ (not a reply to a CRM email) still goes ONLY to that person's own inbox
     if (!senderKey) { for (const a of toList) { const m = a.match(/^(micky|biruk)@mail\.mestate\.win$/i); if (m) { senderKey = m[1].toLowerCase(); break; } } }
 
+    // Last resort: the reply quotes our original email, which carries the sender's signature. Biruk's signature (name / birukmestate@gmail.com)
+    // and no sign of Micky's => it is Biruk's mail. It stays unlinked to a lead but goes ONLY to Biruk, never to contact@.
+    if (!senderKey) {
+      const bz = /birukmestate@gmail\.com|biruk\s+nega|(hello|hi|dear)\s+biruk/i.test(text);
+      const mk = /micky\s+atakilt|managing\s+partner|contact@mestate\.info/i.test(text);
+      if (bz && !mk) senderKey = 'biruk';
+    }
+
     const { error: insErr } = await admin.from('crm_emails').insert({
       direction: 'in', record_kind: kind, record_id: recordId, sender_key: senderKey || null, from_addr: from, to_addr: toList[0] || '',
       subject, body_text: text, body_html: html || null, provider: 'resend', provider_id: emailId, token: token || 'none', status: 'received',
