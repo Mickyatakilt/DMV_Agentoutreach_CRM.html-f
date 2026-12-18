@@ -1,7 +1,7 @@
 // crm-email-inbound — Resend webhook (event email.received) for replies to r-<token>@mail.mestate.win.
 // verify_jwt = false (Resend cannot send a JWT); protected by a secret in the URL (?s=) kept in app_config.email_inbound_secret.
 // 1) fetch the full email from Resend  2) match it to the lead (old r-<token> address, else who replied + subject)  3) save it in crm_emails
-// 4) copy it ONLY to the sender's own inbox (Micky -> contact@mestate.info, Biruk -> birukmestate@gmail.com). Unmatched REPLIES with no owner are saved only, never emailed (other general mail -> contact@mestate.info).
+// 4) copy it ONLY to the sender's own inbox (Micky -> contact@mestate.info, Biruk -> birukmestate@gmail.com). Mail with no owner is saved only, never emailed (only authentisign e-sign notices -> contact@mestate.info).
 // Errors return 500 so Resend retries; nothing is swallowed.
 // Reading a received email needs a Resend key that is allowed to READ: secret RESEND_READ_KEY (full access). Sending the copy uses RESEND_API_KEY.
 import { createClient } from 'jsr:@supabase/supabase-js@2';
@@ -69,7 +69,9 @@ Deno.serve(async (req) => {
       if (wanted && wanted !== '(no subject)') {
         const since2 = new Date(Date.now() - 120 * 86400000).toISOString();
         const { data: outs2 } = await admin.from('crm_emails').select('record_kind,record_id,sender_key,subject,token').eq('direction', 'out').eq('status', 'sent').gte('created_at', since2).order('created_at', { ascending: false }).limit(1000);
-        const hits = (outs2 || []).filter((o: any) => norm2(o.subject || '') === wanted && o.sender_key);
+        // exact subject, OR the inbound subject contains the street part of the subject we sent (e.g. 'Inquiry re: 5204 Morris St' vs '5204 Morris St, Philadelphia, PA 19144')
+        const streetOf = (x: string) => norm2(x).split(',')[0].trim();
+        const hits = (outs2 || []).filter((o: any) => { if (!o.sender_key) return false; const n = norm2(o.subject || ''); const st = streetOf(o.subject || ''); return n === wanted || (st.length >= 6 && /^\d/.test(st) && wanted.includes(st)); });
         const leads = new Set(hits.map((o: any) => o.record_kind + ':' + o.record_id));
         const senders = new Set(hits.map((o: any) => o.sender_key));
         if (hits.length && leads.size === 1 && senders.size === 1) { kind = hits[0].record_kind; recordId = hits[0].record_id; senderKey = hits[0].sender_key; token = hits[0].token || token; }
@@ -88,9 +90,9 @@ Deno.serve(async (req) => {
     }
 
     // copy to the sender's own inbox. No owner = nobody's email: it stays in the CRM (Inbox tab) and is NOT emailed to Mike.
-    // Exception: unmatched mail that is NOT a reply (e-sign notices etc., no Re:/Fwd:) is general MEstate mail and still goes to contact@mestate.info.
-    const isReply = /^\s*(re|fwd?)\s*:/i.test(subject);
-    const inbox = INBOX[senderKey] || (!isReply ? 'contact@mestate.info' : '');
+    // Exception: e-sign notices from authentisign.com are Mike's own business mail and still go to contact@mestate.info. Everything else with no owner stays in the CRM only.
+    const isEsign = /@([a-z0-9.-]+\.)?authentisign\.com$/i.test(from);
+    const inbox = INBOX[senderKey] || (isEsign ? 'contact@mestate.info' : '');
     if (!inbox) return json({ ok: true, saved: true, copied: false, matched: false, to: 'none_unassigned' });
     const note = kind === 'unmatched' ? 'This email was sent to the CRM mail address but is not linked to a lead.' : 'Saved in the CRM on the lead you emailed. Reply here to answer from your own inbox.';
     const fr = await fetch('https://api.resend.com/emails', {
