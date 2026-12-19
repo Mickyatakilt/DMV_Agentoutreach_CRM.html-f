@@ -4401,6 +4401,21 @@ setInterval(mlsGlobalBannerTick,60000); setTimeout(mlsGlobalBannerTick,8000);
 // ---- queue tracker: queue many comps, keep working, get a toast (and a phone push from the server) as each one finishes ----
 var mlsPending=(function(){ try{ return JSON.parse(localStorage.getItem('mlsPending')||'[]'); }catch(e){ return []; } })();
 var mlsTrackTimer=null;
+// failed MLS comps stay on screen (red chip) until you click them, so a failure is never missed
+var mlsFails=(function(){ try{ return JSON.parse(localStorage.getItem('mlsFails')||'[]'); }catch(e){ return []; } })();
+function mlsSaveFails(){ try{ localStorage.setItem('mlsFails',JSON.stringify(mlsFails)); }catch(e){} }
+function mlsFailChip(){
+  var el=document.getElementById('mls-fail-chip');
+  if(!mlsFails.length){ if(el) el.remove(); return; }
+  if(!el){ el=document.createElement('div'); el.id='mls-fail-chip'; el.style.cssText='position:fixed;left:14px;bottom:56px;z-index:9998;max-width:min(92vw,420px)'; document.body.appendChild(el); }
+  el.innerHTML=mlsFails.slice(-3).map(function(f){ return '<div style="background:#b91c1c;color:#fff;border-radius:12px;padding:8px 12px;margin-top:6px;font:600 12.5px system-ui;box-shadow:0 4px 14px rgba(0,0,0,.25);cursor:pointer" onclick="mlsFailOpen('+f.id+')">&#9888;&#65039; MLS Comp failed: '+esc(String(f.addr||'').split(',').slice(0,2).join(','))+'<div style="font-weight:400;opacity:.95;margin-top:2px">'+esc(String(f.why||'').slice(0,140))+'</div><div style="font-weight:400;opacity:.8;font-size:11px;margin-top:2px">Tap to open it in Deal Check and dismiss</div></div>'; }).join('');
+}
+async function mlsFailOpen(id){
+  var f=mlsFails.find(function(x){return x.id===id;}); mlsFails=mlsFails.filter(function(x){return x.id!==id;}); mlsSaveFails(); mlsFailChip();
+  if(!f) return; activeSection='dealcheck'; render();
+  if(await dcwWaitReady()){ var d=(crmDealCheck||[]).find(function(x){ return dcwKey(x.address)===dcwKey(f.addr); }); if(d){ dcw.sel=d.id; dcw.view='detail'; mlsDc.jobs[mlsKey(d.address)]=undefined; dcwPaint(); } }
+}
+setTimeout(mlsFailChip,5000);
 function mlsSavePending(){ try{ localStorage.setItem('mlsPending',JSON.stringify(mlsPending)); }catch(e){} }
 function mlsTrack(id,addr){ if(!mlsPending.some(function(p){return p.id===id;})) mlsPending.push({id:id,addr:addr,t:Date.now()}); mlsSavePending(); mlsChip(); if(!mlsTrackTimer) mlsTrackTimer=setInterval(mlsTrackTick,8000); }
 function mlsChip(){
@@ -4419,7 +4434,7 @@ async function mlsTrackTick(){
       var p=mlsPending.find(function(x){return x.id===r.id;}); var a=(p&&p.addr||'').split(',').slice(0,2).join(',');
       mlsPending=mlsPending.filter(function(x){return x.id!==r.id;});
       if(r.status==='done'){ var v=r.result_json&&r.result_json.arv; showToast('MLS Comp ready: '+a+(v?' - ARV '+mlsFmt(v):''),'success'); }
-      else showToast('MLS Comp failed: '+a+(r.error?' ('+r.error+')':''),'error');
+      else { showToast('MLS Comp FAILED: '+a+(r.error?' ('+r.error+')':''),'error'); mlsFails.push({id:r.id,addr:(p&&p.addr)||'',why:r.error||'failed'}); mlsSaveFails(); mlsFailChip(); }
     });
     mlsSavePending(); mlsChip();
     if(!mlsPending.length){ clearInterval(mlsTrackTimer); mlsTrackTimer=null; }
