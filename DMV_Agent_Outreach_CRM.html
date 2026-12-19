@@ -4188,7 +4188,7 @@ function dcwHeadHTML(d){
     +'<div class="dcw-steps">'+sh+'</div></div>';
 }
 function dcwDetailHTML(d){
-  return dcwHeadHTML(d)+'<div class="dcw-grid"><div style="display:flex;flex-direction:column;gap:14px;min-width:0">'+dcwCompsCard(d)+dcwRehabCard(d)+'</div>'
+  return dcwHeadHTML(d)+'<div class="dcw-grid"><div style="display:flex;flex-direction:column;gap:14px;min-width:0">'+dcwMlsCard(d)+dcwCompsCard(d)+dcwRehabCard(d)+'</div>'
     +'<div class="dcw-sticky">'+dcwDealCard(d)+'</div></div>';
 }
 
@@ -4311,11 +4311,11 @@ function dcwSet(id,k,v){
 function dcwUseMed(id){ var d=crmDealCheckById(id); if(!d) return; var m=dcwMedian(d); if(!m) return; dcwSt(d).your=Math.round(m/1000)*1000; dcwPersist(d); dcwPaint(); showToast('ARV set from the ticked comps','success'); }
 
 // ---------- add / run ----------
-function dcwAdd(addrArg,leadId){ // one add at a time, so a double click cannot create duplicates
+function dcwAdd(addrArg,leadId,noRun){ // one add at a time, so a double click cannot create duplicates
   if(dcw.adding) return; dcw.adding=true;
-  return dcwAddInner(addrArg,leadId).then(function(){ dcw.adding=false; },function(e){ dcw.adding=false; throw e; });
+  return dcwAddInner(addrArg,leadId,noRun).then(function(){ dcw.adding=false; },function(e){ dcw.adding=false; throw e; });
 }
-async function dcwAddInner(addrArg,leadId){
+async function dcwAddInner(addrArg,leadId,noRun){
   var el=document.getElementById('dcw-addr');
   var addr=String(addrArg||(el&&el.value)||'').trim();
   if(!dcwValidAddr(addr)){ showToast('Could not read that address. Enter street, city, state ZIP.','error'); return; }
@@ -4329,7 +4329,8 @@ async function dcwAddInner(addrArg,leadId){
   } else if(leadId!=null){ dcwSt(d).leadId=leadId; dcwPersist(d); }
   dcw.sel=d.id; dcw.view='detail'; dcw.files=[]; dcw.urlsText=null; dcw.rehabRes=null; dcw.closing=null;
   if(el) el.value='';
-  if(isNew||(!dcwRes(d)&&!dcwActive(d))) await dcwRun(d);
+  if(noRun) dcwPaint();
+  else if(isNew||(!dcwRes(d)&&!dcwActive(d))) await dcwRun(d);
   else { dcwPaint(); showToast('Already in Deal Check, opened it','success'); }
 }
 async function dcwRun(d){
@@ -4367,7 +4368,157 @@ async function dcCompFromRecord(kind,id){
   await dcwAdd(addr, kind==='lead'?id:null);
 }
 function dcCompLink(kind,id){
-  return '<span style="color:var(--text3);font-size:11px">&middot;</span> <a href="#" class="detail-link" style="font-weight:700" onclick="event.preventDefault();dcCompFromRecord(\''+kind+'\','+id+')" title="Open in Deal Check and find comps + ARV">&#128202; Comp</a>';
+  return '<span style="color:var(--text3);font-size:11px">&middot;</span> <a href="#" class="detail-link" style="font-weight:700" onclick="event.preventDefault();dcCompFromRecord(\''+kind+'\','+id+')" title="Open in Deal Check and find comps + ARV">&#128202; Comp</a>'
+    +' <span style="color:var(--text3);font-size:11px">&middot;</span> <a href="#" class="detail-link" style="font-weight:700;color:#b45309" onclick="event.preventDefault();dcMlsFromRecord(\''+kind+'\','+id+')" title="Bright MLS comps (real closed sales from the MLS, not the web search)">&#127968; MLS Comp</a>';
+}
+
+// ===================== MLS Comp (Bright MLS bot) =====================
+// Queue: mls_comp_jobs (worker = Mike's Mac, logged-in Bright Chrome). Heartbeat: mls_bot_status. Shown inside Deal Check as the "Bright MLS comps" card; the OpenAI web comps use crm_comp_jobs.
+function mlsLink(u,inner){ return u&&/^https:\/\/matrix\.brightmls\.com\//.test(u)?'<a href="'+esc(u)+'" target="_blank" rel="noopener" class="detail-link" title="Open this exact listing in Bright MLS">'+inner+' &#8599;</a>':inner; }
+function mlsFmt(n){ return n==null?'-':'$'+Math.round(n).toLocaleString(); }
+async function mlsBotStatus(){
+  try{ var r=await sbFetch('mls_bot_status?select=state,detail,updated_at,last_ok_at&id=eq.1'); var s=r&&r[0]; if(!s) return {bad:false,age:0,unknown:true};
+    var age=(Date.now()-new Date(s.updated_at).getTime())/60000;
+    if(s.state==='logged_out') return {bad:true,why:'logged_out',age:age};
+    if(age>10) return {bad:true,why:'offline',age:age};
+    if(s.state==='error') return {bad:true,why:'error',detail:s.detail,age:age};
+    return {bad:false,age:age}; }catch(e){ return {bad:false,age:0,unknown:true}; }
+}
+function mlsBannerHTML(st){
+  if(!st.bad) return '<div style="display:flex;gap:8px;align-items:center;background:#dcfce7;color:#166534;border-radius:8px;padding:6px 10px;font-size:12px;font-weight:700;margin-bottom:10px">&#9679; Bright MLS connected &middot; last check '+Math.round(st.age)+' min ago</div>';
+  var msg=st.why==='logged_out'?'Bright MLS is logged out. <b>Open the bot Chrome on the Mac and log in to Bright MLS.</b>':st.why==='offline'?'The MLS bot has not checked in for '+Math.round(st.age)+' min (the Mac may be asleep or the bot stopped). <b>Wake the Mac / restart the bot.</b>':'MLS bot problem: '+esc(st.detail||'unknown')+'.';
+  return '<div style="display:flex;gap:8px;align-items:center;background:#fee2e2;border:1px solid #fca5a5;color:#991b1b;border-radius:10px;padding:10px 14px;font-size:13px;font-weight:700;margin-bottom:10px">&#9888;&#65039; '+msg+' <span style="font-weight:400">Jobs wait and run by themselves after the fix.</span></div>';
+}
+// global red banner on every screen when the bot needs attention (checked once a minute)
+async function mlsGlobalBannerTick(){
+  try{ if(!currentUser) return; var st=await mlsBotStatus(); var el=document.getElementById('mls-global-banner');
+    if(!st.bad){ if(el) el.remove(); return; }
+    if(!el){ el=document.createElement('div'); el.id='mls-global-banner'; el.style.cssText='position:fixed;top:0;left:0;right:0;z-index:99999;padding:0 12px'; document.body.appendChild(el); }
+    el.innerHTML=mlsBannerHTML(st); }catch(e){}
+}
+setInterval(mlsGlobalBannerTick,60000); setTimeout(mlsGlobalBannerTick,8000);
+
+// ---- queue tracker: queue many comps, keep working, get a toast (and a phone push from the server) as each one finishes ----
+var mlsPending=(function(){ try{ return JSON.parse(localStorage.getItem('mlsPending')||'[]'); }catch(e){ return []; } })();
+var mlsTrackTimer=null;
+function mlsSavePending(){ try{ localStorage.setItem('mlsPending',JSON.stringify(mlsPending)); }catch(e){} }
+function mlsTrack(id,addr){ if(!mlsPending.some(function(p){return p.id===id;})) mlsPending.push({id:id,addr:addr,t:Date.now()}); mlsSavePending(); mlsChip(); if(!mlsTrackTimer) mlsTrackTimer=setInterval(mlsTrackTick,8000); }
+function mlsChip(){
+  var el=document.getElementById('mls-queue-chip');
+  if(!mlsPending.length){ if(el) el.remove(); return; }
+  if(!el){ el=document.createElement('div'); el.id='mls-queue-chip'; el.style.cssText='position:fixed;left:14px;bottom:14px;z-index:9998;background:#1e40af;color:#fff;border-radius:99px;padding:8px 14px;font:700 12.5px system-ui;box-shadow:0 4px 14px rgba(0,0,0,.25)'; document.body.appendChild(el); }
+  el.innerHTML='&#127968; MLS Comp: '+mlsPending.length+' in progress &middot; you will be notified';
+}
+async function mlsTrackTick(){
+  if(!mlsPending.length){ clearInterval(mlsTrackTimer); mlsTrackTimer=null; return; }
+  try{
+    var ids=mlsPending.map(function(p){return p.id;}).join(',');
+    var rows=await sbFetch('mls_comp_jobs?select=id,status,error,result_json&id=in.('+ids+')');
+    (rows||[]).forEach(function(r){
+      if(r.status!=='done'&&r.status!=='failed') return;
+      var p=mlsPending.find(function(x){return x.id===r.id;}); var a=(p&&p.addr||'').split(',').slice(0,2).join(',');
+      mlsPending=mlsPending.filter(function(x){return x.id!==r.id;});
+      if(r.status==='done'){ var v=r.result_json&&r.result_json.arv; showToast('MLS Comp ready: '+a+(v?' - ARV '+mlsFmt(v):''),'success'); }
+      else showToast('MLS Comp failed: '+a+(r.error?' ('+r.error+')':''),'error');
+    });
+    mlsSavePending(); mlsChip();
+    if(!mlsPending.length){ clearInterval(mlsTrackTimer); mlsTrackTimer=null; }
+  }catch(e){}
+}
+setTimeout(function(){ if(mlsPending.length){ mlsChip(); mlsTrackTimer=setInterval(mlsTrackTick,8000); } },6000);
+async function mlsAhead(id){ try{ var r=await sbFetch('mls_comp_jobs?select=id&status=in.(queued,running)&id=lt.'+id); return (r||[]).length; }catch(e){ return 0; } }
+
+function mlsDoneHTML(job){
+  var R=job.result_json||{}, s=R.subject||{}, T=R.timing_seconds||{};
+  var tot=job.finished_at&&job.created_at?Math.round((new Date(job.finished_at)-new Date(job.created_at))/1000):Math.round(T.total_seconds||0);
+  var tm=Math.floor(tot/60)+' min '+(tot%60)+' sec', nb=/^no/i.test(s.basement||'');
+  var chips='<span class="dcw-chip blue">'+mlsLink(s.mls_url,'MLS# '+esc(s.mls))+'</span><span class="dcw-chip grey">'+esc(s.beds)+' bd / '+esc(s.baths)+' ba</span><span class="dcw-chip grey">'+esc(s.sqft)+' sqft above grade</span><span class="dcw-chip grey">built '+esc(s.year_built)+'</span><span class="dcw-chip grey">'+esc(s.style)+'</span><span class="dcw-chip grey">'+esc(s.stories)+' story</span><span class="dcw-chip '+(nb?'good':'warn')+'">'+(nb?'No basement':'Basement: '+esc(s.basement))+'</span><span class="dcw-chip grey">'+esc(s.foundation)+'</span>';
+  var comps=R.comps||[], low=comps.length<3||comps.every(function(c){return (c.flags||[]).length>1;});
+  var rows=comps.map(function(c){ return '<tr><td>'+mlsLink(c.mls_url,'<b>'+esc(String(c.address||'').split(',')[0])+'</b>')+'<div style="color:var(--text3);font-size:11px">'+esc(c.mls)+'</div></td><td>'+mlsFmt(c.close_price)+'<div style="color:var(--text3);font-size:11px">'+esc(c.close_date)+(c.seller_concessions?' &middot; seller paid '+mlsFmt(c.seller_concessions):'')+'</div>'+(c.adj_price?'<div style="font-size:11px;font-weight:700;color:'+(c.used_for_arv?'#166534':'var(--text3)')+'">'+(c.used_for_arv?'&#10003; used: ':'not used: ')+mlsFmt(c.adj_price)+' adj.</div>':'')+'</td><td>'+esc(c.beds||'-')+'/'+esc(c.baths||'-')+'</td><td>'+esc(c.sqft||'-')+'</td><td>'+esc(c.style||'-')+'</td><td>'+(/^no/i.test(c.basement||'')?'No':'<span style="color:#b45309">Yes</span>')+'</td><td>'+(c.dist!=null?c.dist+' mi':'-')+'</td><td style="font-size:11px;color:#b45309">'+esc((c.flags||[]).join('; '))+'</td></tr>'; }).join('');
+  var act=(R.active||[]).slice(0,6).map(function(a){ return '<tr><td>'+esc(a.address)+'</td><td>'+mlsFmt(a.list_price)+'</td><td>'+esc(a.dist)+' mi</td></tr>'; }).join('');
+  var steps=Object.keys(T).map(function(k){ return '<tr><td>'+esc(k.replace(/_/g,' '))+'</td><td>'+esc(T[k])+' s</td></tr>'; }).join('');
+  return '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px"><span class="dcw-chip good">Done in '+tm+'</span>'+((low||R.confidence==='low')?'<span class="dcw-chip warn">LOW CONFIDENCE'+(R.confidence==='low'?'':': '+comps.length+' partial matches')+'</span>':'')+'</div><div class="dcw-chips" style="margin:0 0 10px">'+chips+'</div>'+((R.warnings&&R.warnings.length)?'<div class="dcw-warn" style="margin-bottom:10px"><b>'+(R.confidence==='low'?'LOW CONFIDENCE. ':R.confidence==='medium'?'Check before relying on this. ':'')+'</b>'+R.warnings.map(esc).join(' ')+'</div>':'')
+   +'<div style="display:flex;gap:18px;align-items:baseline;margin:6px 0 12px"><div><div style="font-size:11px;color:var(--text3);text-transform:uppercase;font-weight:700">Estimated ARV</div><div style="font-size:26px;font-weight:800">'+mlsFmt(R.arv)+'</div>'+(R.arv_detail?'<div style="font-size:12px;font-weight:700">Range '+mlsFmt(R.arv_detail.low)+' to '+mlsFmt(R.arv_detail.high)+'</div>':'')+'</div><div style="font-size:12px;color:var(--text3)">'+(R.arv_basis==='renovated'?'Based on '+(R.arv_detail?R.arv_detail.n:0)+' renovated '+(R.arv_detail&&R.arv_detail.clean_matches_only?'close matches (same beds / basement / stories)':'comps')+': the actual sold prices, nudged only for size (about $60 per sqft). Not scaled by price per sqft.':'Fewer than 2 renovated comps, so this uses all comps. Low confidence.')+(R.as_is_value?' As-is value '+mlsFmt(R.as_is_value)+'.':'')+'</div></div>'
+   +'<div style="font-size:12px;font-weight:800;text-transform:uppercase;color:var(--text3);margin:8px 0 4px">Closed comps (Bright MLS)</div><div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:12.5px"><tr style="text-align:left;font-size:11px;color:var(--text3)"><th>Address</th><th>Sold</th><th>Bd/Ba</th><th>Sqft</th><th>Style</th><th>Bsmt</th><th>Dist</th><th>Differences</th></tr>'+rows+'</table></div>'
+   +'<div style="font-size:12px;font-weight:800;text-transform:uppercase;color:var(--text3);margin:14px 0 4px">Active listings nearby (context only)</div><table style="width:100%;border-collapse:collapse;font-size:12.5px"><tr style="text-align:left;font-size:11px;color:var(--text3)"><th>Address</th><th>List price</th><th>Dist</th></tr>'+act+'</table>'
+   +'<details style="margin-top:12px;font-size:12px"><summary style="cursor:pointer;font-weight:700">How long each step took ('+tm+' total)</summary><table style="max-width:420px;font-size:12px">'+steps+'</table></details>';
+}
+
+// ---- "Bright MLS comps" card inside Deal Check (one per property; results come from the MLS bot, never from OpenAI) ----
+var mlsDc={jobs:{},loading:{},form:{},timer:null,banner:''};
+function mlsKey(a){ return dcwKey(a); }
+async function mlsDcLoad(d,quiet){
+  var k=mlsKey(d.address); if(mlsDc.loading[k]) return; mlsDc.loading[k]=true;
+  try{ var rows=await sbFetch('mls_comp_jobs?select=id,status,result_json,error,created_at,finished_at,mls_number&address=eq.'+encodeURIComponent(d.address)+'&order=created_at.desc&limit=1'); mlsDc.jobs[k]=(rows&&rows[0])||null; }
+  catch(e){ if(mlsDc.jobs[k]===undefined) mlsDc.jobs[k]=null; }
+  mlsDc.loading[k]=false; mlsDcWatch(); if(activeSection==='dealcheck') dcwPaint(!!quiet);
+}
+function mlsDcWatch(){
+  var any=Object.keys(mlsDc.jobs).some(function(k){ var j=mlsDc.jobs[k]; return j&&(j.status==='queued'||j.status==='running'); });
+  if(any&&!mlsDc.timer) mlsDc.timer=setInterval(mlsDcTick,5000);
+  if(!any&&mlsDc.timer){ clearInterval(mlsDc.timer); mlsDc.timer=null; }
+}
+async function mlsDcTick(){
+  var d=dcw.sel!=null?crmDealCheckById(dcw.sel):null; if(!d||activeSection!=='dealcheck') return;
+  var j=mlsDc.jobs[mlsKey(d.address)]; if(!j||(j.status!=='queued'&&j.status!=='running')){ mlsDcWatch(); return; }
+  mlsDcLoad(d,true);
+}
+function mlsDcForm(d){ var k=mlsKey(d.address); return mlsDc.form[k]||(mlsDc.form[k]={rad:'0.5',mon:'12',num:''}); }
+function mlsDcSet(id,k,v){ var d=crmDealCheckById(id); if(d) mlsDcForm(d)[k]=v; }
+function mlsDcStartHTML(d,err){
+  var f=mlsDcForm(d);
+  function opt(v,l,cur){ return '<option value="'+v+'"'+(String(cur)===String(v)?' selected':'')+'>'+l+'</option>'; }
+  return (err?'<div style="color:#b91c1c;font-size:13px;margin-bottom:10px">'+esc(err)+'</div>':'')
+   +'<p style="margin:0 0 10px;color:var(--text3)">Reads this property&#39;s exact details from Bright MLS, then the closest closed sales (6 months and 0.25 mi first, widening only if needed). Active listings are shown for context.</p>'
+   +'<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px"><label style="font-size:12px;font-weight:700">Max distance <select class="form-input" style="width:auto;display:inline-block" onchange="mlsDcSet('+d.id+',\'rad\',this.value)">'+opt('0.25','0.25 mi',f.rad)+opt('0.5','0.5 mi',f.rad)+opt('1','1 mi',f.rad)+opt('2','2 mi',f.rad)+'</select></label>'
+   +'<label style="font-size:12px;font-weight:700">Sold within <select class="form-input" style="width:auto;display:inline-block" onchange="mlsDcSet('+d.id+',\'mon\',this.value)">'+opt('6','6 months',f.mon)+opt('12','12 months',f.mon)+opt('18','18 months',f.mon)+'</select></label></div>'
+   +'<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><input class="form-input" style="max-width:220px" placeholder="MLS # (optional)" value="'+esc(f.num||'')+'" oninput="mlsDcSet('+d.id+',\'num\',this.value)"><button class="btn btn-primary" onclick="mlsDcRun('+d.id+')">Run Bright MLS comps</button><span style="font-size:12px;color:var(--text3)">The address is used if no MLS # is entered</span></div>';
+}
+function mlsDcWaitHTML(j){
+  var s=Math.max(0,Math.round((Date.now()-new Date(j.created_at||Date.now()).getTime())/1000)), run=j.status==='running', i=Math.min(5,Math.floor(s/24));
+  var steps=['Reading subject from MLS','Searching closed sales (6 mo, 0.25 mi)','Reading comp details','Widening to 12 months if needed','Pulling active listings','Scoring and ARV'];
+  return '<div style="font-size:13px;margin-bottom:8px"><b><span class="dcw-spin"></span>'+(run?'Searching Bright MLS&hellip;':'Waiting for the MLS bot&hellip;')+'</b> <span class="dcw-chip blue">'+Math.floor(s/60)+':'+String(s%60).padStart(2,'0')+' elapsed</span></div>'
+   +'<div style="font-size:12.5px;color:var(--text2)">'+steps.map(function(x,k){ return (run?(k<i?'&#10003; ':k===i?'&#9203; ':'&#9675; '):'&#9675; ')+x; }).join('<br>')+'</div>'
+   +'<div style="font-size:11.5px;color:var(--text3);margin-top:8px">About 2 to 3 minutes. You can leave this page and keep working; you will get a notice when it is ready.</div>';
+}
+function dcwMlsCard(d){
+  var k=mlsKey(d.address), j=mlsDc.jobs[k], head='<div class="dcw-card"><div class="dcw-card-h"><b>&#127968; Bright MLS comps</b> <span class="dcw-chip good" style="margin-left:6px">real closed sales from the MLS</span><span style="flex:1"></span>', body='';
+  if(j===undefined){ mlsDcLoad(d); body='<div style="color:var(--text3)">Loading&hellip;</div>'; }
+  else if(j&&(j.status==='queued'||j.status==='running')) body=mlsDcWaitHTML(j);
+  else if(j&&j.status==='done'){
+    var R=j.result_json||{};
+    head+=(R.arv?'<button class="btn btn-secondary btn-sm" onclick="mlsDcUse('+d.id+')" title="Put this Bright MLS ARV into Your ARV (feeds the offer)">Use this ARV</button> ':'')+'<button class="btn btn-secondary btn-sm" onclick="mlsDcAgain('+d.id+')">Re-run</button>';
+    body=mlsDoneHTML(j);
+  } else body=mlsDcStartHTML(d,j&&j.status==='failed'?('Last try failed: '+j.error):'');
+  return head+'</div><div class="dcw-pad">'+(mlsDc.banner||'')+body+'</div></div>';
+}
+async function mlsDcRefreshBanner(){ try{ var st=await mlsBotStatus(); var h=mlsBannerHTML(st); if(h!==mlsDc.banner){ mlsDc.banner=h; if(activeSection==='dealcheck') dcwPaint(true); } }catch(e){} }
+setInterval(function(){ if(activeSection==='dealcheck') mlsDcRefreshBanner(); },60000); setTimeout(mlsDcRefreshBanner,3000);
+function mlsDcAgain(id){ var d=crmDealCheckById(id); if(!d) return; mlsDc.jobs[mlsKey(d.address)]=null; dcwPaint(); }
+function mlsDcUse(id){ var d=crmDealCheckById(id); if(!d) return; var j=mlsDc.jobs[mlsKey(d.address)], v=j&&j.result_json&&j.result_json.arv; if(!v) return; dcwSt(d).your=Math.round(v/1000)*1000; dcwPersist(d); dcwPaint(); showToast('Your ARV set from Bright MLS comps','success'); }
+async function mlsDcRun(id){
+  var d=crmDealCheckById(id); if(!d) return; var k=mlsKey(d.address), f=mlsDcForm(d);
+  try{
+    var jb={address:d.address,mls_number:String(f.num||'').trim().toUpperCase()||null,requested_by:(currentUser&&currentUser.name)||'',extra:{radius:parseFloat(f.rad)||0.5,months:parseInt(f.mon)||12}};
+    var lid=dcwSt(d).leadId; if(lid!=null) jb.lead_id=lid;
+    var ins=await sbFetch('mls_comp_jobs','POST',jb); var j=Array.isArray(ins)?ins[0]:ins;
+    if(!j||!j.id){ var rows=await sbFetch('mls_comp_jobs?select=id,status,created_at&address=eq.'+encodeURIComponent(d.address)+'&order=created_at.desc&limit=1'); j=rows&&rows[0]; }
+    mlsDc.jobs[k]=j; mlsTrack(j.id,d.address); mlsDcWatch(); dcwPaint();
+    var ahead=await mlsAhead(j.id); showToast(ahead>0?'Queued: '+ahead+' ahead of this one. You can keep working; you will be notified.':'Bright MLS comps started, about 2 to 3 minutes','success');
+  }catch(e){ showToast('Could not start Bright MLS comps: '+String(e.message||e).slice(0,100),'error'); }
+}
+// "MLS Comp" button on a lead / task: open Deal Check and run Bright MLS comps (no OpenAI comps are started)
+async function dcMlsFromRecord(kind,id){
+  var rec=kind==='lead'?leads.find(function(x){return x.id===id;}):jvLeads.find(function(x){return x.id===id;});
+  var addr=rec?String((kind==='lead'?rec.address:(rec.location||rec.address))||'').trim():'';
+  if(!dcwValidAddr(addr)){ showToast('Could not capture an address for this '+(kind==='lead'?'lead':'task')+'. Add the full address (street, city, state ZIP) first.','error'); return; }
+  closeModal(); activeSection='dealcheck'; render();
+  if(!(await dcwWaitReady())){ showToast('Deal Check did not load. Open Deal Check and try again.','error'); return; }
+  await dcwAdd(addr, kind==='lead'?id:null, true);
+  var d=(crmDealCheck||[]).find(function(x){ return dcwKey(x.address)===dcwKey(addr); }); if(!d) return;
+  await mlsDcLoad(d); var j=mlsDc.jobs[mlsKey(d.address)];
+  if(j&&(j.status==='queued'||j.status==='running'||j.status==='done')){ showToast(j.status==='done'?'Showing the latest Bright MLS comps. Press Re-run for a fresh search.':'Bright MLS comps already in progress','success'); return; }
+  await mlsDcRun(d.id);
 }
 
 // ---------- rehab ----------
