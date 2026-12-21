@@ -4158,7 +4158,7 @@ function dcwPaint(soft){
     +'</div></div>'+(detail&&d?dcwMbar(d):'');
 }
 function dcwListHTML(rows){
-  var h='<div class="dcw-add"><input type="text" id="dcw-addr" class="form-input" placeholder="Add address: street, city, state ZIP" aria-label="Add address" onkeydown="if(event.key===\'Enter\')dcwAddSrc()"><select id="dcw-src" class="form-input" style="width:auto;flex:0 0 auto" aria-label="Comp source" title="Where comps come from" onchange="dcwSrcSave(this.value)">\'+dcwSrcOpts()+\'</select><button class="btn btn-primary" onclick="dcwAddSrc()">Comp</button></div>';
+  var h='<div class="dcw-add"><input type="text" id="dcw-addr" class="form-input" placeholder="Add address: street, city, state ZIP" aria-label="Add address" onkeydown="if(event.key===\'Enter\')dcwAddSrc()"><span id="dcw-src" role="group" aria-label="Comp source" style="display:flex;gap:4px;flex:0 0 auto">'+dcwSrcOpts()+'</span><button class="btn btn-primary" onclick="dcwAddSrc()">Comp</button></div>';
   if(!rows.length) return h+'<div style="padding:16px;color:var(--text3);font-size:12.5px">Nothing here yet.</div>';
   return h+'<div class="dcw-plist">'+rows.map(function(d){
     var k=dcwStage(d), m=dcwMao(d), res=dcwRes(d);
@@ -4314,7 +4314,8 @@ function dcwUseMed(id){ var d=crmDealCheckById(id); if(!d) return; var m=dcwMedi
 // ---- comp source choice: Bright MLS (MD/VA/DC) or web search + OpenAI (nationwide); "auto" picks by state ----
 function dcwSrcGet(){ try{ return localStorage.getItem('dcw_src')||'auto'; }catch(e){ return 'auto'; } }
 function dcwSrcSave(v){ try{ localStorage.setItem('dcw_src',v); }catch(e){} }
-function dcwSrcOpts(){ var c=dcwSrcGet(); return [['auto','Auto (by state)'],['mls','Bright MLS'],['ai','Web search (OpenAI)']].map(function(o){ return '<option value="'+o[0]+'"'+(o[0]===c?' selected':'')+'>'+o[1]+'</option>'; }).join(''); }
+function dcwSrcOpts(){ var c=dcwSrcGet(); return [['auto','Auto'],['mls','Bright MLS'],['ai','OpenAI']].map(function(o){ return '<button type="button" class="btn btn-sm '+(o[0]===c?'btn-primary':'btn-secondary')+'" data-src="'+o[0]+'" onclick="dcwSrcPick(\''+o[0]+'\')" title="'+(o[0]==='auto'?'MD/VA/DC use Bright MLS, other states use OpenAI':o[0]==='mls'?'Always Bright MLS':'Always web search with OpenAI')+'">'+o[1]+'</button>'; }).join(''); }
+function dcwSrcPick(v){ dcwSrcSave(v); var el=document.getElementById('dcw-src'); if(el) el.innerHTML=dcwSrcOpts(); }
 function dcwSrcResolve(addr){ var c=dcwSrcGet(); if(c==='mls'||c==='ai') return c; var m=String(addr||'').match(/,\s*([A-Za-z]{2})\s+\d{5}/); var st=m?m[1].toUpperCase():''; return (st==='MD'||st==='VA'||st==='DC')?'mls':'ai'; }
 async function dcwAddSrc(){
   var el=document.getElementById('dcw-addr'); var addr=String((el&&el.value)||'').trim();
