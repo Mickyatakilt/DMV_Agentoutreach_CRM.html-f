@@ -4445,7 +4445,7 @@ async function mlsTrackTick(){
 setTimeout(function(){ if(mlsPending.length){ mlsChip(); mlsTrackTimer=setInterval(mlsTrackTick,8000); } },6000);
 async function mlsAhead(id){ try{ var r=await sbFetch('mls_comp_jobs?select=id&status=in.(queued,running)&id=lt.'+id); return (r||[]).length; }catch(e){ return 0; } }
 
-function mlsDoneHTML(job){
+function mlsDoneHTMLBase(job){
   var R=job.result_json||{}, s=R.subject||{}, T=R.timing_seconds||{};
   var tot=job.finished_at&&job.created_at?Math.round((new Date(job.finished_at)-new Date(job.created_at))/1000):Math.round(T.total_seconds||0);
   var tm=Math.floor(tot/60)+' min '+(tot%60)+' sec', nb=/^no/i.test(s.basement||'');
@@ -4459,6 +4459,30 @@ function mlsDoneHTML(job){
    +'<div style="font-size:12px;font-weight:800;text-transform:uppercase;color:var(--text3);margin:8px 0 4px">Closed comps (Bright MLS)</div><div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:12.5px"><tr style="text-align:left;font-size:11px;color:var(--text3)"><th>Address</th><th>Sold</th><th>Bd/Ba</th><th>Sqft</th><th>Style</th><th>Bsmt</th><th>Dist</th><th>Differences</th></tr>'+rows+'</table></div>'
    +'<div style="font-size:12px;font-weight:800;text-transform:uppercase;color:var(--text3);margin:14px 0 4px">Active listings nearby (context only)</div><table style="width:100%;border-collapse:collapse;font-size:12.5px"><tr style="text-align:left;font-size:11px;color:var(--text3)"><th>Address</th><th>List price</th><th>Dist</th></tr>'+act+'</table>'
    +'<details style="margin-top:12px;font-size:12px"><summary style="cursor:pointer;font-weight:700">How long each step took ('+tm+' total)</summary><table style="max-width:420px;font-size:12px">'+steps+'</table></details>';
+}
+
+function mlsValHTML(V){
+  if(!V) return '';
+  var m=function(n){ return n?mlsFmt(n):'n/a'; }, sc=V.confidence_score||0, col=sc>=75?'#16a34a':sc>=55?'#d97706':'#dc2626';
+  var lv=function(label,val,pp,big){ return '<div style="flex:1;min-width:120px;border:1px solid var(--border);border-radius:10px;padding:8px 10px"><div style="font-size:10.5px;color:var(--text3);text-transform:uppercase;font-weight:700">'+label+'</div><div style="font-size:'+(big?'20':'16')+'px;font-weight:800">'+m(val)+'</div><div style="font-size:11px;color:var(--text3)">'+(pp?'$'+pp+' / sqft':'')+'</div></div>'; };
+  var P=V.ppsf||{};
+  var h='<div style="margin:10px 0;border:1px solid var(--border);border-radius:12px;padding:10px 12px"><div style="font-size:12px;font-weight:800;text-transform:uppercase;color:var(--text3);margin-bottom:6px">Valuation (weighted adjusted closed sales)</div>';
+  h+='<div style="display:flex;gap:8px;flex-wrap:wrap">'+lv('Conservative',V.conservative,P.conservative)+lv('Primary weighted ARV',V.primary_weighted,P.primary,true)+lv('Most likely',V.most_likely,P.most_likely)+lv('Aggressive',V.aggressive,P.aggressive)+'</div>';
+  h+='<div style="margin:8px 0;font-size:12px"><b style="color:'+col+'">Evidence confidence '+sc+'/100 ('+esc(V.confidence||'')+')</b> &middot; median '+m(V.median_adjusted)+' &middot; mean '+m(V.mean_adjusted)+' &middot; $/sqft method '+m(V.ppsf_method)+'</div>';
+  if(V.confidence_parts) h+='<div style="font-size:11px;color:var(--text3);margin-bottom:6px">'+Object.keys(V.confidence_parts).map(function(k){ return esc(k)+' '+Math.round(V.confidence_parts[k]*100)+'%'; }).join(' &middot; ')+'</div>';
+  if(V.manual_review&&V.manual_review.length) h+='<div class="dcw-warn" style="font-size:12px;margin:6px 0"><b>Manual review:</b><ul style="margin:4px 0 0 18px">'+V.manual_review.map(function(x){ return '<li>'+esc(x)+'</li>'; }).join('')+'</ul></div>';
+  if(!V.arv&&V.reason) h+='<div class="dcw-warn" style="font-size:12px">'+esc(V.reason)+'</div>';
+  var rows=(V.comps||[]).map(function(c){ var ad=(c.adjustments||[]).map(function(a){ return esc(a.cat)+' '+(a.amount>=0?'+':'')+mlsFmt(a.amount); }).join(', ')||'none supported';
+    return '<tr><td>'+mlsLink(c.mls_url,'<b>'+esc(String(c.address||'').split(',')[0])+'</b>',c.mls)+'<div style="color:var(--text3);font-size:11px">'+esc(c.condition||'')+(c.cond_evidence?' - '+esc(c.cond_evidence):'')+'</div></td><td>'+mlsFmt(c.close_price)+'</td><td>'+esc(c.score)+' '+esc(c.band)+'</td><td>'+Math.round((c.weight||0)*1000)/10+'%</td><td style="font-size:11px">'+ad+'</td><td><b>'+mlsFmt(c.adjusted)+'</b></td></tr>'; }).join('');
+  if(rows) h+='<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:12px"><tr style="text-align:left;font-size:11px;color:var(--text3)"><th>Comparable</th><th>Sold</th><th>Quality</th><th>Weight</th><th>Adjustments</th><th>Adjusted</th></tr>'+rows+'</table></div>';
+  var am=V.adjustment_methods||{}; h+='<details style="margin-top:8px;font-size:12px"><summary style="cursor:pointer;font-weight:700">How adjustments were derived</summary><ul style="margin:4px 0 0 18px">'+Object.keys(am).map(function(k){ return '<li><b>'+esc(k)+':</b> '+esc(am[k])+'</li>'; }).join('')+'</ul></details>';
+  if(V.excluded&&V.excluded.length) h+='<details style="margin-top:6px;font-size:12px"><summary style="cursor:pointer;font-weight:700">Excluded comparables ('+V.excluded.length+')</summary><ul style="margin:4px 0 0 18px">'+V.excluded.map(function(x){ return '<li>'+esc(String(x.address||x.mls).split(',')[0])+': '+esc(x.why)+'</li>'; }).join('')+'</ul></details>';
+  return h+'</div>';
+}
+function mlsDoneHTML(job){
+  var h=mlsDoneHTMLBase(job), V=(job.result_json||{}).valuation; if(!V) return h;
+  var key='<div style="font-size:12px;font-weight:800;text-transform:uppercase;color:var(--text3);margin:8px 0 4px">Closed comps';
+  var i=h.indexOf(key); return i<0? h+mlsValHTML(V) : h.slice(0,i)+mlsValHTML(V)+h.slice(i);
 }
 
 // ---- "Bright MLS comps" card inside Deal Check (one per property; results come from the MLS bot, never from OpenAI) ----
