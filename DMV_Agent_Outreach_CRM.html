@@ -4158,7 +4158,7 @@ function dcwPaint(soft){
     +'</div></div>'+(detail&&d?dcwMbar(d):'');
 }
 function dcwListHTML(rows){
-  var h='<div class="dcw-add"><input type="text" id="dcw-addr" class="form-input" placeholder="Add address: street, city, state ZIP" aria-label="Add address" onkeydown="if(event.key===\'Enter\')dcwAdd()"><button class="btn btn-primary" onclick="dcwAdd()">Comp</button></div>';
+  var h='<div class="dcw-add"><input type="text" id="dcw-addr" class="form-input" placeholder="Add address: street, city, state ZIP" aria-label="Add address" onkeydown="if(event.key===\'Enter\')dcwAddSrc()"><select id="dcw-src" class="form-input" style="width:auto;flex:0 0 auto" aria-label="Comp source" title="Where comps come from" onchange="dcwSrcSave(this.value)">\'+dcwSrcOpts()+\'</select><button class="btn btn-primary" onclick="dcwAddSrc()">Comp</button></div>';
   if(!rows.length) return h+'<div style="padding:16px;color:var(--text3);font-size:12.5px">Nothing here yet.</div>';
   return h+'<div class="dcw-plist">'+rows.map(function(d){
     var k=dcwStage(d), m=dcwMao(d), res=dcwRes(d);
@@ -4311,6 +4311,21 @@ function dcwSet(id,k,v){
 function dcwUseMed(id){ var d=crmDealCheckById(id); if(!d) return; var m=dcwMedian(d); if(!m) return; dcwSt(d).your=Math.round(m/1000)*1000; dcwPersist(d); dcwPaint(); showToast('ARV set from the ticked comps','success'); }
 
 // ---------- add / run ----------
+// ---- comp source choice: Bright MLS (MD/VA/DC) or web search + OpenAI (nationwide); "auto" picks by state ----
+function dcwSrcGet(){ try{ return localStorage.getItem('dcw_src')||'auto'; }catch(e){ return 'auto'; } }
+function dcwSrcSave(v){ try{ localStorage.setItem('dcw_src',v); }catch(e){} }
+function dcwSrcOpts(){ var c=dcwSrcGet(); return [['auto','Auto (by state)'],['mls','Bright MLS'],['ai','Web search (OpenAI)']].map(function(o){ return '<option value="'+o[0]+'"'+(o[0]===c?' selected':'')+'>'+o[1]+'</option>'; }).join(''); }
+function dcwSrcResolve(addr){ var c=dcwSrcGet(); if(c==='mls'||c==='ai') return c; var m=String(addr||'').match(/,\s*([A-Za-z]{2})\s+\d{5}/); var st=m?m[1].toUpperCase():''; return (st==='MD'||st==='VA'||st==='DC')?'mls':'ai'; }
+async function dcwAddSrc(){
+  var el=document.getElementById('dcw-addr'); var addr=String((el&&el.value)||'').trim();
+  if(!dcwValidAddr(addr)){ showToast('Could not read that address. Enter street, city, state ZIP.','error'); return; }
+  if(dcwSrcResolve(addr)==='ai'){ return dcwAdd(); }
+  await dcwAdd(addr,null,true);
+  var d=(crmDealCheck||[]).find(function(x){ return dcwKey(x.address)===dcwKey(addr); }); if(!d) return;
+  await mlsDcLoad(d); var j=mlsDc.jobs[mlsKey(d.address)];
+  if(j&&(j.status==='queued'||j.status==='running'||j.status==='done')){ showToast(j.status==='done'?'Showing the latest Bright MLS comps. Press Re-run for a fresh search.':'Bright MLS comps already in progress','success'); return; }
+  await mlsDcRun(d.id);
+}
 function dcwAdd(addrArg,leadId,noRun){ // one add at a time, so a double click cannot create duplicates
   if(dcw.adding) return; dcw.adding=true;
   return dcwAddInner(addrArg,leadId,noRun).then(function(){ dcw.adding=false; },function(e){ dcw.adding=false; throw e; });
