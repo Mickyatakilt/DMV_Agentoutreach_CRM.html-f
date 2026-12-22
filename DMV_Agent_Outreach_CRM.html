@@ -11935,7 +11935,7 @@ function fbAutoHTML(){
   var a=fbAuto; if(!a) return '<div style="font-size:12.5px;color:#b91c1c;margin-bottom:12px">Could not load the auto-text settings.</div>';
   var box='background:'+(a.enabled?'#f0fdf4':'#fffbeb')+';border:1px solid '+(a.enabled?'#86efac':'#fcd34d')+';border-radius:10px;padding:10px 14px;margin-bottom:14px;font-size:13px';
   var h='<div style="'+box+'"><div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center">'
-    +'<div><b>Auto-text is '+(a.enabled?'ON':'OFF')+'</b> &middot; Mon&ndash;Sat 10 AM New York &middot; '+a.messages.length+' messages and '+a.numbers.length+' numbers take turns'
+    +'<div><b>Auto-text is '+(a.enabled?'ON':'OFF')+'</b> &middot; Mon&ndash;Sat 10 AM New York &middot; '+a.messages.length+' messages and '+a.numbers.length+' numbers take turns &middot; 1 follow-up after 48h'
     +(a.last_run?(' &middot; last run '+esc(a.last_run)+': '+esc(a.last_result||'')):'')+'</div>'
     +'<div><button class="btn btn-sm '+(a.enabled?'btn-secondary':'btn-primary')+'" onclick="fbAutoToggle()" style="font-weight:700">'+(a.enabled?'Turn off':'Turn on')+'</button> '
     +'<button class="btn btn-secondary btn-sm" onclick="fbAutoOpen=!fbAutoOpen;renderFBSection()" style="font-weight:700">'+(fbAutoOpen?'Close':'Edit messages &amp; numbers')+'</button></div></div>';
@@ -11943,6 +11943,8 @@ function fbAutoHTML(){
     h+='<div style="margin-top:10px"><div style="font-weight:700;font-size:12px">Messages (one per line, 155 characters max each)</div>'
       +'<textarea id="fb-auto-msgs" rows="7" oninput="fbAutoCount()" style="width:100%;box-sizing:border-box;margin:4px 0;padding:8px;border:1px solid var(--border,#cbd5e1);border-radius:8px;font-size:13px">'+esc(a.messages.join('\n'))+'</textarea>'
       +'<div id="fb-auto-count" style="font-size:11.5px;color:var(--text3);margin-bottom:8px">'+fbAutoLens(a.messages)+'</div>'
+      +'<div style="font-weight:700;font-size:12px">Follow-ups, sent 48 hours later if no reply (one per line, 155 max)</div>'
+      +'<textarea id="fb-auto-fus" rows="3" style="width:100%;box-sizing:border-box;margin:4px 0 8px;padding:8px;border:1px solid var(--border,#cbd5e1);border-radius:8px;font-size:13px">'+esc((a.followups||[]).join('\n'))+'</textarea>'
       +'<div style="font-weight:700;font-size:12px">Send-from numbers (one per line)</div>'
       +'<textarea id="fb-auto-nums" rows="3" style="width:100%;box-sizing:border-box;margin:4px 0 8px;padding:8px;border:1px solid var(--border,#cbd5e1);border-radius:8px;font-size:13px">'+esc(a.numbers.join('\n'))+'</textarea>'
       +'<button class="btn btn-primary btn-sm" onclick="fbAutoSave()" style="font-weight:700">Save</button></div>';
@@ -11963,10 +11965,27 @@ async function fbAutoToggle(){
 }
 async function fbAutoSave(){
   var msgs=fbAutoLines('fb-auto-msgs'), nums=fbAutoLines('fb-auto-nums').map(function(n){ var d=n.replace(/\D/g,''); if(d.length===10) d='1'+d; return '+'+d; });
-  if(!msgs.length||!nums.length){ showToast('Need at least one message and one number','error'); return; }
-  if(msgs.some(function(m){ return m.length>155; })){ showToast('A message is over 155 characters','error'); return; }
+  var fus=fbAutoLines('fb-auto-fus');
+  if(!msgs.length||!nums.length||!fus.length){ showToast('Need at least one message, one follow-up and one number','error'); return; }
+  if(msgs.concat(fus).some(function(m){ return m.length>155; })){ showToast('A message is over 155 characters','error'); return; }
   if(nums.some(function(n){ return !/^\+1\d{10}$/.test(n); })){ showToast('A number is not a valid US number','error'); return; }
-  if(await fbAutoPatch({messages:msgs,numbers:nums})){ fbAutoOpen=false; renderFBSection(); }
+  if(await fbAutoPatch({messages:msgs,followups:fus,numbers:nums})){ fbAutoOpen=false; renderFBSection(); }
+}
+// Every DMV number the scraper found (table dmv_people), minus blocked ones, as a CSV.
+async function fbDmvDownload(){
+  try {
+    var all=[], off=0, page;
+    do { page=await sbFetch('dmv_people?select=name,phone,first_seen,last_texted_at,followup_sent_at,replied_at,stop_reason&order=first_seen.desc,phone&limit=1000&offset='+off); all=all.concat(page); off+=1000; } while(page.length===1000);
+    var blocked={}; off=0;
+    do { page=await sbFetch('blocked_phones?select=phone&order=phone&limit=1000&offset='+off); page.forEach(function(b){ blocked[b.phone]=1; }); off+=1000; } while(page.length===1000);
+    var cell=function(v){ v=String(v==null?'':v); if(/^[=+\-@]/.test(v)) v="'"+v; return '"'+v.replace(/"/g,'""')+'"'; };
+    var day=function(v){ return v?new Date(v).toLocaleDateString('en-US',{timeZone:'America/New_York'}):''; };
+    var rows=all.filter(function(p){ return !blocked[p.phone]; }).map(function(p){ return [p.name||'',p.phone,day(p.first_seen),day(p.last_texted_at),day(p.followup_sent_at),p.replied_at?'Yes':'',p.stop_reason||''].map(cell).join(','); });
+    if(!rows.length){ showToast('No numbers collected yet','error'); return; }
+    var a=document.createElement('a');
+    a.href=URL.createObjectURL(new Blob(['Name,Number,Found,Texted,Follow-up,Replied,Stopped\n'+rows.join('\n')],{type:'text/csv'}));
+    a.download='dmv-numbers-'+new Date().toISOString().slice(0,10)+'.csv'; document.body.appendChild(a); a.click(); a.remove();
+  } catch(e){ showToast('Could not download: '+String(e.message||e).slice(0,140),'error'); }
 }
 function fbDmvBodyHTML(){
   var groups=fbTabGroups(), usable=groups.filter(function(g){ return !/bad link|not good/i.test(g.notes||'') && g.rating!=='Bad'; });
@@ -11979,6 +11998,7 @@ function fbDmvBodyHTML(){
     +'<div class="lt-actions" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">'+fbStatusPillHTML()+'<div>'+fbScanBtnHTML()+'</div></div></div>'
     +fbPausedBanner()
     +fbAutoHTML()
+    +'<div style="margin-bottom:14px"><button class="btn btn-secondary btn-sm" onclick="fbDmvDownload()" style="font-weight:700">&#11015; Download names &amp; numbers</button></div>'
     +(all.length||fbTabReq() ? fbSystemBanner() : '')
     +'<div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px">'
       +fbStatCard('DMV groups', groups.length, usable.length+' usable')
