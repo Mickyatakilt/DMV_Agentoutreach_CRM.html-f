@@ -5,7 +5,7 @@
   var s=document.createElement('script');
   s.src='https://mickyatakilt.github.io/DMV_Agentoutreach_CRM.html-f/deal-template.js?t='+Math.floor(Date.now()/3600000);
   s.onload=function(){ DealTemplate.mount(document.getElementById('md-deal')); };
-  s.onerror=function(){ document.getElementById('md-deal').innerHTML='<p style="text-align:center;padding:60px;font-family:Arial">Could not load this deal. Call or text 202-509-5722.</p>'; };
+  s.onerror=function(){ document.getElementById('md-deal').textContent='Could not load this deal. Call or text 202-509-5722.'; };
   document.body.appendChild(s);
 })();
 </script>
