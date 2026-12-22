@@ -9748,24 +9748,28 @@ function fbrRender(){
 }
 function fbrToggle(v){ fbrOpen=(typeof v==='boolean')?v:!fbrOpen; var p=document.getElementById('fbr-panel'); if(p) p.classList.toggle('open',fbrOpen); if(fbrOpen) fbrLoad(); }
 // Reply bot: the trained bot writes a draft; a person edits it and clicks Approve & Send (the Mac types it into the Facebook chat).
+function fbrCanApprove(){ return !AUTH_ENABLED || isOwner(); }  // Mike's rule (Dec 22): only the owner (Mike) approves Marketplace bot drafts
 function fbrDraftHTML(r){
   var d=fbrDrafts[r.listing_id]; if(!d) return '';
   var box='margin-top:6px;border-radius:8px;padding:7px 9px;font-size:12.5px;';
   if(d.status==='handoff') return '<div style="'+box+'background:#fef3c7;border:1px solid #fcd34d;color:#92400e"><b>&#129302; Bot says: you answer this one.</b><br>'+esc((d.note||'').replace(/^HANDOFF:\s*/i,''))+'</div>';
   if(d.status==='approved'||d.status==='sending') return '<div style="'+box+'background:#dcfce7;border:1px solid #86efac;color:#166534">&#9203; Approved &mdash; sending from your Mac&hellip;<br><i>'+esc(d.draft||'')+'</i></div>';
   if(d.status==='error') return '<div style="'+box+'background:#fee2e2;border:1px solid #fca5a5;color:#991b1b"><b>Reply failed:</b> '+esc(d.error||'')+' <button onclick="fbrDraftDismiss('+d.id+')" style="margin-left:6px">Dismiss</button></div>';
+  if(!fbrCanApprove()) return '<div style="'+box+'background:#f1f5f9;border:1px solid #cbd5e1;color:#475569"><b>&#129302; Bot draft &mdash; waiting for Mike to approve</b><br><i>'+esc(d.draft||'')+'</i></div>';
   return '<div style="'+box+'background:#eff6ff;border:1px solid #93c5fd"><b>&#129302; Bot draft</b> <span style="color:var(--text3)">(edit if you want)</span>'
     +'<textarea id="fbr-d-'+d.id+'" rows="3" style="width:100%;box-sizing:border-box;margin:4px 0;font:12.5px system-ui;border:1px solid #cbd5e1;border-radius:6px;padding:5px">'+esc(d.draft||'')+'</textarea>'
     +'<button onclick="fbrDraftSend('+d.id+')" style="background:#16a34a;color:#fff;border:0;border-radius:6px;padding:5px 10px;font-weight:700;cursor:pointer">&#10003; Approve &amp; Send</button> '
     +'<button onclick="fbrDraftDismiss('+d.id+')" style="border:1px solid #cbd5e1;background:#fff;border-radius:6px;padding:5px 10px;cursor:pointer">Dismiss</button></div>';
 }
 async function fbrDraftSend(id){
+  if(!fbrCanApprove()){ showToast('Only Mike can approve Facebook replies','error'); return; }
   var ta=document.getElementById('fbr-d-'+id); var txt=ta?ta.value.trim():''; if(!txt){ showToast('The reply is empty','error'); return; }
   try{ await sbFetch('mp_reply_drafts?id=eq.'+id,'PATCH',{draft:txt,status:'approved',approved_by:(currentUser&&currentUser.name)||'CRM'}); showToast('Approved. Your Mac will send it within a minute or two.','success'); }
   catch(e){ showToast('Could not approve: '+String(e).slice(0,120),'error'); }
   fbrLoad();
 }
 async function fbrDraftDismiss(id){
+  if(!fbrCanApprove()){ showToast('Only Mike can dismiss Facebook drafts','error'); return; }
   try{ await sbFetch('mp_reply_drafts?id=eq.'+id,'PATCH',{status:'dismissed'}); }catch(e){ showToast('Could not dismiss','error'); }
   fbrLoad();
 }
