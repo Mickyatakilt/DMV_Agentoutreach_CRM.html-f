@@ -11802,13 +11802,22 @@ function mpBodyHTML(){
 }
 function renderMarketplace(){ var host=document.getElementById('section-main'); if(host) host.innerHTML='<div class="lt-wrap">'+mpBodyHTML()+'</div>'; }
 
-var fbTab = (function(){ try{ return localStorage.getItem('fbTab')==='mp'?'mp':'groups'; }catch(e){ return 'groups'; } })();
+var fbTab = (function(){ try{ var t=localStorage.getItem('fbTab'); return (t==='mp'||t==='dmv')?t:'groups'; }catch(e){ return 'groups'; } })();
+// DC/MD/VA tab (Mike, Dec 22): Mike's own states. Group Scraper shows everything else. Phone de-dupe is shared by both.
+var fbDmvState = 'All', fbReqs = [], fbAuto = null, fbAutoOpen = false;
+function fbRegion(){ return fbTab==='dmv' ? 'dmv' : null; }
+function fbIsDmvGroup(g){ return /^(dc|md|va|virginia|mid-atlantic\/dmv)$/i.test(String(g.category||'').trim()); }
+function fbStateShort(c){ return /^(va|virginia)$/i.test(c||'') ? 'VA' : (c||''); }
+function fbTabGroups(){ var d=fbTab==='dmv'; return (fbGroups||[]).filter(function(g){ return fbIsDmvGroup(g)===d; }); }
+function fbTabFiles(){ var r=fbRegion(); return (fbFiles||[]).filter(function(f){ return (f.region||null)===r; }); }
+function fbTabReq(){ var r=fbRegion(); return fbReqs.find(function(q){ return ((q.params&&q.params.region)||null)===r; }) || null; }
+function fbSetDmvState(v){ fbDmvState=v; renderFBSection(); }
 function fbSetTab(t){ fbTab=t; try{ localStorage.setItem('fbTab',t); }catch(e){} renderFBSection(); }
 function fbTabsHTML(){
   if(mpListings===null && fbTab!=='mp'){ mpLoad().then(function(){ if(activeSection==='fb') renderFBSection(); }); }
   var best=(mpListings||[]).filter(function(l){return (l.grade||1)>=4&&l.status==='new';}).length;
   var tb=function(k,lb){ var on=fbTab===k; return '<button onclick="fbSetTab(\''+k+'\')" style="font-weight:800;font-size:14px;padding:9px 18px;border-radius:10px 10px 0 0;border:1px solid '+(on?'#1877f2':'var(--border,#cbd5e1)')+';border-bottom:'+(on?'3px solid #1877f2':'1px solid var(--border,#cbd5e1)')+';background:'+(on?'#eaf2ff':'var(--surface,#fff)')+';color:'+(on?'#1877f2':'var(--text2,#475569)')+';cursor:pointer">'+lb+'</button>'; };
-  return '<div style="display:flex;gap:6px;margin-bottom:14px;border-bottom:1px solid var(--border,#cbd5e1)">'+tb('groups','&#128241; Group Scraper')+tb('mp','&#127968; Marketplace'+(best?' <span style="background:#16a34a;color:#fff;border-radius:999px;padding:1px 8px;font-size:12px;margin-left:4px">'+best+' best</span>':''))+'</div>';
+  return '<div style="display:flex;gap:6px;margin-bottom:14px;border-bottom:1px solid var(--border,#cbd5e1)">'+tb('groups','&#128241; Group Scraper')+tb('dmv','&#128205; DC/MD/VA')+tb('mp','&#127968; Marketplace'+(best?' <span style="background:#16a34a;color:#fff;border-radius:999px;padding:1px 8px;font-size:12px;margin-left:4px">'+best+' best</span>':''))+'</div>';
 }
 function fbIsPaused(){ return !!(fbWorker && fbWorker.paused); }
 // Pause/Resume = fb_worker_status.paused. Enforced server-side (fb-worker, fb-scrape-now), so it covers the Mac, teammates' PCs and the cloud backup.
@@ -11842,20 +11851,22 @@ function fbBatches(){
 async function fbLoadState(){
   try {
     var res = await Promise.all([
-      sbFetch('fb_group_links?select=id,name,url,rating,last_used,notes&order=last_used.asc.nullsfirst,id.asc'),
+      sbFetch('fb_group_links?select=id,name,url,rating,last_used,notes,category,last_raw_posts,last_phones&order=last_used.asc.nullsfirst,id.asc'),
       sbFetch('fb_worker_status?select=last_seen,host,paused,paused_by,paused_at&id=eq.1'),
       sbFetch('rpc/fb_group_lead_counts','POST',{}).catch(function(){ return []; }),
       sbFetch('fb_scrape_files?select=*&deleted=eq.false&order=date_scraped.desc,id.desc&limit=300').catch(function(){ return []; }),
-      sbFetch('fb_scan_requests?select=status,error,requested_at,finished_at&order=requested_at.desc&limit=1').catch(function(){ return []; }),
-      sbFetch('bot_handoffs?select=*&seen_at=is.null&order=created_at.desc&limit=50').catch(function(){ return []; })
+      sbFetch('fb_scan_requests?select=status,error,requested_at,finished_at,params&order=requested_at.desc&limit=30').catch(function(){ return []; }),
+      sbFetch('bot_handoffs?select=*&seen_at=is.null&order=created_at.desc&limit=50').catch(function(){ return []; }),
+      sbFetch('dmv_autotext?select=*&id=eq.1').catch(function(){ return []; })
     ]);
+    fbAuto = (res[6] && res[6][0]) || null;
     botHandoffs = res[5] || [];
     fbGroups = res[0] || [];
     fbWorker = (res[1] && res[1][0]) || null;
     fbLeadCounts = {};
     (res[2]||[]).forEach(function(r){ fbLeadCounts[r.group_link_id] = r.leads; });
     fbFiles = res[3] || [];
-    fbLastReq = (res[4] && res[4][0]) || null;
+    fbReqs = res[4] || [];
   } catch(e){ fbGroups = fbGroups||[]; fbFiles = fbFiles||[]; }
 }
 function fbStatusPillHTML(){
@@ -11875,7 +11886,7 @@ function fbScanBtnHTML(){
     +(running?'&#9203; Scraping&hellip;':'&#9889; Scrape now')+'</button>'
     +' <button id="fb-pause-btn" class="btn btn-sm" onclick="fbTogglePause()" title="'+(paused?'Scraping is paused for everyone (Mac, teammates, cloud backup). Click to resume.':'Stops new scrapes (daily auto-run, Scrape now, cloud backup) until you resume. A scrape already running finishes.')+'" style="font-weight:700;background:'+(paused?'#16a34a':'#f59e0b')+';color:#fff;border-color:'+(paused?'#16a34a':'#f59e0b')+'">'
     +(paused?'&#9654; Resume scraping':'&#9208; Pause scraping')+'</button>'
-    +' <button class="btn btn-secondary btn-sm" onclick="fbOpenGroups()" style="font-weight:700">&#9881; Manage groups'+(fbGroups?(' ('+fbGroups.length+')'):'')+'</button>'
+    +' <button class="btn btn-secondary btn-sm" onclick="fbOpenGroups()" style="font-weight:700">&#9881; Manage groups'+(fbGroups?(' ('+fbTabGroups().length+')'):'')+'</button>'
     +'<span id="fb-scan-msg" style="font-size:11.5px;color:var(--text3);margin-left:8px"></span>';
 }
 function fbSetMsg(t){ var e=document.getElementById('fb-scan-msg'); if(e) e.textContent=t||''; }
@@ -11885,12 +11896,13 @@ function renderFBSection(){
   var host=document.getElementById('section-main'); if(!host) return;
   if(fbGroups===null){ fbLoadState().then(function(){ if(activeSection==='fb') renderFBSection(); }); }
   if(fbTab==='mp'){ host.innerHTML='<div class="lt-wrap">'+fbTabsHTML()+mpBodyHTML()+'</div>'; return; }
-  var groupsN = fbGroups ? fbGroups.length : 0;
-  var usable = fbGroups ? fbGroups.filter(function(g){ return !/bad link|not good/i.test(g.notes||''); }).length : 0;
+  if(fbTab==='dmv'){ host.innerHTML='<div class="lt-wrap">'+fbTabsHTML()+fbDmvBodyHTML()+'</div>'; fbBotLoadStatus(); return; }
+  var groupsN = fbGroups ? fbTabGroups().length : 0;
+  var usable = fbGroups ? fbTabGroups().filter(function(g){ return !/bad link|not good/i.test(g.notes||''); }).length : 0;
   // Next-up rotation preview (least-recently-used, skipping bad links).
-  var nextUp = (fbGroups||[]).filter(function(g){ return !/bad link|not good/i.test(g.notes||''); }).slice(0,6)
+  var nextUp = fbTabGroups().filter(function(g){ return !/bad link|not good/i.test(g.notes||''); }).slice(0,6)
     .map(function(g){ return esc(g.name||fbGroupSlug(g.url)); }).join(', ');
-  var files = (fbFiles||[]);
+  var files = fbTabFiles();
   var lastRun = files.length ? files[0].date_scraped : null;
   var fileCards = files.slice(0,150).map(fbFileCardHTML).join('');
   var batchesTable = files.length
@@ -11917,6 +11929,67 @@ function renderFBSection(){
     +batchesTable
     +'</div>';
   fbBotLoadStatus();
+}
+// Auto-text settings (table dmv_autotext). The send itself runs in the database, Mon-Sat 10am New York.
+function fbAutoHTML(){
+  var a=fbAuto; if(!a) return '<div style="font-size:12.5px;color:#b91c1c;margin-bottom:12px">Could not load the auto-text settings.</div>';
+  var box='background:'+(a.enabled?'#f0fdf4':'#fffbeb')+';border:1px solid '+(a.enabled?'#86efac':'#fcd34d')+';border-radius:10px;padding:10px 14px;margin-bottom:14px;font-size:13px';
+  var h='<div style="'+box+'"><div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center">'
+    +'<div><b>Auto-text is '+(a.enabled?'ON':'OFF')+'</b> &middot; Mon&ndash;Sat 10 AM New York &middot; '+a.messages.length+' messages and '+a.numbers.length+' numbers take turns'
+    +(a.last_run?(' &middot; last run '+esc(a.last_run)+': '+esc(a.last_result||'')):'')+'</div>'
+    +'<div><button class="btn btn-sm '+(a.enabled?'btn-secondary':'btn-primary')+'" onclick="fbAutoToggle()" style="font-weight:700">'+(a.enabled?'Turn off':'Turn on')+'</button> '
+    +'<button class="btn btn-secondary btn-sm" onclick="fbAutoOpen=!fbAutoOpen;renderFBSection()" style="font-weight:700">'+(fbAutoOpen?'Close':'Edit messages &amp; numbers')+'</button></div></div>';
+  if(fbAutoOpen){
+    h+='<div style="margin-top:10px"><div style="font-weight:700;font-size:12px">Messages (one per line, 155 characters max each)</div>'
+      +'<textarea id="fb-auto-msgs" rows="7" oninput="fbAutoCount()" style="width:100%;box-sizing:border-box;margin:4px 0;padding:8px;border:1px solid var(--border,#cbd5e1);border-radius:8px;font-size:13px">'+esc(a.messages.join('\n'))+'</textarea>'
+      +'<div id="fb-auto-count" style="font-size:11.5px;color:var(--text3);margin-bottom:8px">'+fbAutoLens(a.messages)+'</div>'
+      +'<div style="font-weight:700;font-size:12px">Send-from numbers (one per line)</div>'
+      +'<textarea id="fb-auto-nums" rows="3" style="width:100%;box-sizing:border-box;margin:4px 0 8px;padding:8px;border:1px solid var(--border,#cbd5e1);border-radius:8px;font-size:13px">'+esc(a.numbers.join('\n'))+'</textarea>'
+      +'<button class="btn btn-primary btn-sm" onclick="fbAutoSave()" style="font-weight:700">Save</button></div>';
+  }
+  return h+'</div>';
+}
+function fbAutoLines(id){ return ((document.getElementById(id)||{}).value||'').split('\n').map(function(x){ return x.trim(); }).filter(Boolean); }
+function fbAutoLens(list){ return 'Lengths: '+list.map(function(m){ return m.length>155?'<b style="color:#b91c1c">'+m.length+' TOO LONG</b>':m.length; }).join(', '); }
+function fbAutoCount(){ var e=document.getElementById('fb-auto-count'); if(e) e.innerHTML=fbAutoLens(fbAutoLines('fb-auto-msgs')); }
+async function fbAutoPatch(patch){
+  try { var r=await sbFetch('dmv_autotext?id=eq.1','PATCH',patch); if(r&&r.length===0) throw new Error('nothing was saved'); Object.assign(fbAuto,patch); showToast('Saved','success'); return true; }
+  catch(e){ showToast('Could not save: '+String(e.message||e).slice(0,140),'error'); return false; }
+}
+async function fbAutoToggle(){
+  var on=!fbAuto.enabled;
+  if(on && !confirm('Turn auto-text ON? New DC/MD/VA numbers will be texted Mon-Sat at 10 AM New York.')) return;
+  if(await fbAutoPatch({enabled:on})) renderFBSection();
+}
+async function fbAutoSave(){
+  var msgs=fbAutoLines('fb-auto-msgs'), nums=fbAutoLines('fb-auto-nums').map(function(n){ var d=n.replace(/\D/g,''); if(d.length===10) d='1'+d; return '+'+d; });
+  if(!msgs.length||!nums.length){ showToast('Need at least one message and one number','error'); return; }
+  if(msgs.some(function(m){ return m.length>155; })){ showToast('A message is over 155 characters','error'); return; }
+  if(nums.some(function(n){ return !/^\+1\d{10}$/.test(n); })){ showToast('A number is not a valid US number','error'); return; }
+  if(await fbAutoPatch({messages:msgs,numbers:nums})){ fbAutoOpen=false; renderFBSection(); }
+}
+function fbDmvBodyHTML(){
+  var groups=fbTabGroups(), usable=groups.filter(function(g){ return !/bad link|not good/i.test(g.notes||'') && g.rating!=='Bad'; });
+  var all=fbTabFiles();
+  var files=all.filter(function(f){ return fbDmvState==='All' || (f.groups_used||[]).some(function(g){ return fbStateShort(g&&g.state)===fbDmvState; }); });
+  var week=all.filter(function(f){ return fbDaysAgo(f.date_scraped)<7; }).reduce(function(n,f){ return n+(f.lead_count||0); },0);
+  var chips=['All','DC','MD','VA'].map(function(k){ return '<button class="btn btn-sm '+(fbDmvState===k?'btn-primary':'btn-secondary')+'" onclick="fbSetDmvState(\''+k+'\')" style="font-weight:700">'+k+'</button>'; }).join(' ');
+  return '<div class="lt-head"><div><h2>&#128205; DC / MD / VA Facebook Groups</h2>'
+    +'<p>Your states only. Your Mac reads <b>2 groups a day</b> on its own, and <b>Scrape now</b> reads up to 6. Some numbers may repeat from earlier files.</p></div>'
+    +'<div class="lt-actions" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">'+fbStatusPillHTML()+'<div>'+fbScanBtnHTML()+'</div></div></div>'
+    +fbPausedBanner()
+    +fbAutoHTML()
+    +(all.length||fbTabReq() ? fbSystemBanner() : '')
+    +'<div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px">'
+      +fbStatCard('DMV groups', groups.length, usable.length+' usable')
+      +fbStatCard('Leads this week', week, 'last 7 days')
+      +fbStatCard('Last run', all.length?esc(all[0].date_scraped):'&mdash;', all.length+' scrape files')
+    +'</div>'
+    +'<div style="display:flex;gap:6px;margin-bottom:12px;flex-wrap:wrap">'+chips+'</div>'
+    +fbBotPanelHTML()
+    +fbFilesToolbar(files)
+    +(files.length ? '<div style="display:flex;flex-direction:column;gap:10px">'+files.slice(0,150).map(fbFileCardHTML).join('')+'</div>'
+      : '<div class="empty"><div class="empty-icon">&#128205;</div><h3>No DC/MD/VA scrape files'+(fbDmvState==='All'?' yet':' for '+fbDmvState)+'</h3></div>');
 }
 function fbPausedBanner(){
   if(!fbIsPaused()) return '';
@@ -12014,10 +12087,11 @@ function fbDaysAgo(iso){
   return Math.round((now.getTime()-d.getTime())/86400000);
 }
 function fbSystemFailure(){   // returns a reason string if failed, else null
+  fbLastReq = fbTabReq();
   if(fbLastReq && fbLastReq.status==='error'){
     return 'Last scrape failed'+(fbLastReq.error?(': '+String(fbLastReq.error).slice(0,120)):'')+'.';
   }
-  var files=fbFiles||[];
+  var files=fbTabFiles();
   var newest = files.length ? fbDaysAgo(files[0].date_scraped) : 9999;
   if(newest>=2){
     return (files.length ? ('No successful scrape in '+newest+' days.') : 'No scrapes have run yet.')
@@ -12035,7 +12109,7 @@ function fbSystemBanner(){
   }
   return '<div style="background:#f0fdf4;border:1px solid #86efac;border-radius:10px;padding:8px 12px;margin-bottom:14px;font-size:12.5px;color:#166534;font-weight:700;display:flex;align-items:center;gap:8px">'
     +'<span style="width:9px;height:9px;border-radius:50%;background:#22c55e;display:inline-block"></span>System healthy &middot; last scrape '
-    +((fbFiles&&fbFiles.length)?esc(fbPrettyDate(fbFiles[0].date_scraped)):'&mdash;')+'</div>';
+    +(fbTabFiles().length?esc(fbPrettyDate(fbTabFiles()[0].date_scraped)):'&mdash;')+'</div>';
 }
 
 // ---- Select one / many files and delete the selected ----
@@ -12128,13 +12202,15 @@ async function fbScrapeNow(){
   if(fbScan.running) return;
   fbScan.running = true; fbRefreshSection();
   fbSetMsg('Checking your Mac&hellip;');
+  var region = fbRegion();
   await fbLoadState();
   var online = fbWorkerOnline();
+  if(region && !online){ fbScan.running=false; fbSetMsg(''); fbRefreshSection(); showToast('Your Mac is off. The DC/MD/VA scrape only runs on your Mac.','error'); return; }
   var baseline = fbBatches().length;
   try {
     if(online){
       // Queue a request row the Mac worker will pick up within ~20s.
-      var reqRows = await sbFetch('fb_scan_requests', 'POST', [{ requested_by: (currentUser&&currentUser.name)||'CRM', params:{ n:6 }, status:'pending' }]);
+      var reqRows = await sbFetch('fb_scan_requests', 'POST', [{ requested_by: (currentUser&&currentUser.name)||'CRM', params: region ? { n:6, region:region } : { n:6 }, status:'pending' }]);
       var reqId = reqRows && reqRows[0] && reqRows[0].id;
       showToast('Sent to your Mac &mdash; scraping public + private groups. Leads land here in a few minutes.','success');
       fbSetMsg('Running on your Mac&hellip; keep working, results appear automatically.');
@@ -12193,19 +12269,21 @@ async function fbPollRequest(reqId, baseline, tries){
 function fbOpenGroups(){
   if(fbGroups===null){ fbLoadState().then(fbOpenGroups); return; }
   // Show best-performing groups first (most leads found) to help you rate them.
-  var sorted = fbGroups.slice().sort(function(a,b){ return (fbLeadCounts[b.id]||0)-(fbLeadCounts[a.id]||0); });
+  var dmv = fbTab==='dmv';
+  var sorted = fbTabGroups().filter(function(g){ return !dmv || fbDmvState==='All' || fbStateShort(g.category)===fbDmvState; }).sort(function(a,b){ return (fbLeadCounts[b.id]||0)-(fbLeadCounts[a.id]||0); });
   var rows = sorted.map(fbGroupRowHTML).join('');
   document.getElementById('modal-container').innerHTML =
     '<div class="modal-overlay" onclick="overlayClick(event)"><div class="modal" style="max-width:760px">'
-    +'<div class="modal-header"><div class="modal-title">&#128241; Manage Facebook Groups</div><button class="modal-close-btn" onclick="closeModal()">&#10005;</button></div>'
+    +'<div class="modal-header"><div class="modal-title">&#128241; Manage '+(dmv?'DC/MD/VA':'Facebook')+' Groups</div><button class="modal-close-btn" onclick="closeModal()">&#10005;</button></div>'
     +'<div class="modal-body">'
       +'<p style="color:var(--text3);margin:0 0 10px;font-size:12.5px">Your master list, best performers first. <b>Leads</b> = total leads that group has ever produced &mdash; use it to rate each group <b>Great / Good / Bad</b>. A group rated <b>Bad</b> is <b>automatically skipped</b> by the scraper.</p>'
       +'<label style="font-weight:700;font-size:12.5px">Add groups (paste URLs, one per line)</label>'
       +'<textarea id="fb-add-urls" rows="3" style="width:100%;box-sizing:border-box;font:12px ui-monospace,Menlo,monospace;border:1px solid var(--border,#ccc);border-radius:8px;padding:8px;margin:4px 0 6px" placeholder="https://www.facebook.com/groups/123456789&#10;https://www.facebook.com/groups/some-group"></textarea>'
+      +(dmv?'<div style="font-size:12.5px;font-weight:700;margin-bottom:6px">State of these groups: <select id="fb-add-state" style="padding:3px 6px;border-radius:6px"><option value="">Pick one</option><option value="DC">DC</option><option value="MD">MD</option><option value="Virginia">VA</option></select></div>':'')
       +'<div style="display:flex;justify-content:flex-end;margin-bottom:12px"><button class="btn btn-green btn-sm" onclick="fbAddGroups()" style="font-weight:700">&#43; Add to list</button></div>'
-      +'<div class="table-container"><div class="table-wrap" style="max-height:48vh;overflow:auto"><table><thead><tr><th>Group</th><th style="text-align:center">Leads</th><th>Rating</th><th>Last used</th><th>Notes</th><th></th></tr></thead>'
+      +'<div class="table-container"><div class="table-wrap" style="max-height:48vh;overflow:auto"><table><thead><tr><th>Group</th><th style="text-align:center">Leads</th>'+(dmv?'<th>State</th><th>Last run posts &rarr; phones</th>':'')+'<th>Rating</th><th>Last used</th><th>Notes</th><th></th></tr></thead>'
       +'<tbody id="fb-grp-tbody">'+rows+'</tbody></table></div></div>'
-      +'<div style="font-size:11px;color:var(--text4);margin-top:8px">'+fbGroups.length+' groups.</div>'
+      +'<div style="font-size:11px;color:var(--text4);margin-top:8px">'+sorted.length+' groups.</div>'
     +'</div>'
     +'<div class="modal-footer"><button class="btn btn-secondary btn-sm" onclick="closeModal()">Close</button></div>'
     +'</div></div>';
@@ -12220,6 +12298,7 @@ function fbGroupRowHTML(g){
   return '<tr id="fb-grp-'+g.id+'"'+(isBad?' style="opacity:.55"':'')+'>'
     +'<td style="max-width:200px"><a href="'+esc(g.url)+'" target="_blank" rel="noopener" style="color:#2563eb;text-decoration:underline;word-break:break-all">'+esc(g.name||fbGroupSlug(g.url))+'</a></td>'
     +'<td style="text-align:center;font-weight:700;color:'+(leads>0?'#166534':'var(--text4)')+'">'+leads+'</td>'
+    +(fbTab==='dmv'?'<td style="font-size:12px;font-weight:700">'+esc(fbStateShort(g.category))+'</td><td style="font-size:12px;white-space:nowrap">'+(g.last_raw_posts!=null?g.last_raw_posts+' &rarr; '+(g.last_phones||0):'never')+'</td>':'')
     +'<td><select onchange="fbUpdateGroup('+g.id+',{rating:this.value})" title="Bad = the scraper skips this group" style="font-size:12px;padding:3px;border:1px solid var(--border,#ccc);border-radius:6px">'+opts+'</select></td>'
     +'<td style="font-size:12px;color:var(--text3);white-space:nowrap">'+(g.last_used?esc(g.last_used):'&mdash;')+'</td>'
     +'<td><input value="'+esc(g.notes||'')+'" onchange="fbUpdateGroup('+g.id+',{notes:this.value})" placeholder="optional note" style="width:130px;font-size:12px;padding:3px 6px;border:1px solid var(--border,#ccc);border-radius:6px"></td>'
@@ -12230,9 +12309,11 @@ async function fbAddGroups(){
   var ta=document.getElementById('fb-add-urls'); if(!ta) return;
   var urls=(ta.value||'').split('\n').map(function(s){return s.trim();}).filter(function(s){return /facebook\.com\/groups\//i.test(s);});
   if(!urls.length){ showToast('Paste at least one Facebook group URL','error'); return; }
+  var state='';
+  if(fbTab==='dmv'){ state=(document.getElementById('fb-add-state')||{}).value||''; if(!state){ showToast('Pick the state first','error'); return; } }
   var have={}; (fbGroups||[]).forEach(function(g){ have[fbGroupSlug(g.url)]=true; });
   var seen={}, rows=[];
-  urls.forEach(function(u){ var s=fbGroupSlug(u); if(have[s]||seen[s]) return; seen[s]=true; rows.push({ name:s, url:u, notes:'Added in CRM' }); });
+  urls.forEach(function(u){ var s=fbGroupSlug(u); if(have[s]||seen[s]) return; seen[s]=true; rows.push(state ? { name:s, url:u, notes:'Added in CRM', category:state } : { name:s, url:u, notes:'Added in CRM' }); });
   if(!rows.length){ showToast('Those groups are already in your list','error'); return; }
   try {
     await sbFetch('fb_group_links', 'POST', rows);
@@ -12671,7 +12752,7 @@ async function listingTextGo(){
 function fbBotClose(){ var o=document.getElementById('fbbot-overlay'); if(o) o.remove(); }
 function fbBotOpen(){
   var ids=fbCheckedFileIds();
-  if(!ids.length){ ids=(fbFiles||[]).filter(function(f){ return !f.texted && !f.deleted; }).slice(0,10).map(function(f){ return +f.id; }); }
+  if(!ids.length){ ids=fbTabFiles().filter(function(f){ return !f.texted && !f.deleted; }).slice(0,10).map(function(f){ return +f.id; }); }
   if(!ids.length){ showToast('No scrape files waiting (all are marked Texted)','error'); return; }
   if(ids.length>10){ showToast('Pick 10 files or fewer at a time','error'); return; }
   fbBotClose();
