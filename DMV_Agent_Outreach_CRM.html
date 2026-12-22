@@ -9703,7 +9703,7 @@ function fbrMount(){
   root.innerHTML='<button id="fbr-fab" class="fbr-fab" onclick="fbrToggle()" title="Seller replies from Facebook Marketplace"><span>&#128172;</span><span>Facebook</span><span id="fbr-badge" class="fbr-badge">0</span></button>'
     +'<div id="fbr-panel" class="fbr-panel"><div class="fbr-head"><span><b>&#128172; Facebook replies</b><small>sellers who answered your Marketplace message</small></span><button class="fbr-x" onclick="fbrToggle(false)">&#10005;</button></div><div id="fbr-list" class="fbr-list"></div></div>';
   document.body.appendChild(root);
-  fbrLoad(); setInterval(fbrLoad,30000); setInterval(fbrPlace,1500);
+  fbrLoad(); setInterval(fbrLoad,15000); setInterval(fbrPlace,1500);
   window.addEventListener('focus',function(){ fbrLoad(); });
 }
 function fbrPlace(){
@@ -9713,8 +9713,22 @@ function fbrPlace(){
   var b=Math.max(22, window.innerHeight-top+12);
   fab.style.bottom=b+'px'; if(pan) pan.style.bottom=(b+62)+'px';
 }
+var fbrDrafts={}, fbrKnown=null, fbrTitleT=null, fbrOrigTitle=document.title;
+// Loud alert when a seller answers: toast + two-tone beep + flashing tab title + desktop notification (if allowed).
+function fbrAlert(fresh){
+  var who=fresh.map(function(r){ return r.seller_name||r.title||'Seller'; }).join(', ');
+  var txt=(fresh[0].last_reply||'').replace(/\s+/g,' ').slice(0,90);
+  try{ showToast('\u{1F4AC} Facebook reply from '+who+(txt?': '+txt:''),'success'); }catch(e){}
+  try{ var ac=new (window.AudioContext||window.webkitAudioContext)(); [0,0.22].forEach(function(d,i){ var o=ac.createOscillator(), g=ac.createGain(); o.frequency.value=i?1175:880; g.gain.value=0.15; o.connect(g); g.connect(ac.destination); o.start(ac.currentTime+d); o.stop(ac.currentTime+d+0.18); }); }catch(e){}
+  try{ if('Notification' in window){ if(Notification.permission==='granted') new Notification('\u{1F4AC} Facebook reply: '+who, {body:txt, tag:'fb-reply'}); else if(Notification.permission==='default') Notification.requestPermission(); } }catch(e){}
+  if(!fbrTitleT){ var on=false; fbrTitleT=setInterval(function(){ on=!on; document.title=on?'\u{1F4AC} New Facebook reply!':fbrOrigTitle; if(!document.hidden && !fbrItems.length){ clearInterval(fbrTitleT); fbrTitleT=null; document.title=fbrOrigTitle; } },900); }
+}
 async function fbrLoad(){
   try{ fbrItems=await sbFetch('mp_listings?select=id,listing_id,title,seller_name,price_text,last_reply,last_reply_at&reply_unread=eq.true&order=last_reply_at.desc&limit=50')||[]; }catch(e){ return; }
+  try{ var ds=await sbFetch('mp_reply_drafts?select=*&status=in.(draft,handoff,approved,sending,error)&order=id.desc&limit=200')||[]; fbrDrafts={}; ds.forEach(function(d){ if(!fbrDrafts[d.listing_id]) fbrDrafts[d.listing_id]=d; }); }catch(e){}
+  var keys=fbrItems.map(function(r){ return r.id+'|'+r.last_reply_at; });
+  if(fbrKnown!==null){ var fresh=fbrItems.filter(function(r,i){ return fbrKnown.indexOf(keys[i])<0; }); if(fresh.length) fbrAlert(fresh); }
+  fbrKnown=keys;
   fbrRender();
 }
 function fbrRender(){
@@ -9728,10 +9742,33 @@ function fbrRender(){
     return '<div class="fbr-item"><div style="font-weight:800;font-size:13.5px">'+esc(r.seller_name||'Seller')+' <span style="font-weight:600;color:var(--text3)">&middot; '+esc(r.price_text||'')+'</span></div>'
       +'<div style="font-size:11.5px;color:var(--text3)">'+esc(r.title||'')+' &middot; '+esc(mpAgo(r.last_reply_at))+'</div>'
       +'<div style="font-size:12.5px;margin-top:4px;white-space:pre-wrap;max-height:70px;overflow:hidden">'+esc((r.last_reply||'').slice(0,200))+'</div>'
+      +fbrDraftHTML(r)
       +'<div class="fbr-act"><button onclick="fbrGo('+r.id+')">Open</button><button class="g" onclick="fbrHandled('+r.id+')">&#10003; Handled</button></div></div>';
   }).join('');
 }
 function fbrToggle(v){ fbrOpen=(typeof v==='boolean')?v:!fbrOpen; var p=document.getElementById('fbr-panel'); if(p) p.classList.toggle('open',fbrOpen); if(fbrOpen) fbrLoad(); }
+// Reply bot: the trained bot writes a draft; a person edits it and clicks Approve & Send (the Mac types it into the Facebook chat).
+function fbrDraftHTML(r){
+  var d=fbrDrafts[r.listing_id]; if(!d) return '';
+  var box='margin-top:6px;border-radius:8px;padding:7px 9px;font-size:12.5px;';
+  if(d.status==='handoff') return '<div style="'+box+'background:#fef3c7;border:1px solid #fcd34d;color:#92400e"><b>&#129302; Bot says: you answer this one.</b><br>'+esc((d.note||'').replace(/^HANDOFF:\s*/i,''))+'</div>';
+  if(d.status==='approved'||d.status==='sending') return '<div style="'+box+'background:#dcfce7;border:1px solid #86efac;color:#166534">&#9203; Approved &mdash; sending from your Mac&hellip;<br><i>'+esc(d.draft||'')+'</i></div>';
+  if(d.status==='error') return '<div style="'+box+'background:#fee2e2;border:1px solid #fca5a5;color:#991b1b"><b>Reply failed:</b> '+esc(d.error||'')+' <button onclick="fbrDraftDismiss('+d.id+')" style="margin-left:6px">Dismiss</button></div>';
+  return '<div style="'+box+'background:#eff6ff;border:1px solid #93c5fd"><b>&#129302; Bot draft</b> <span style="color:var(--text3)">(edit if you want)</span>'
+    +'<textarea id="fbr-d-'+d.id+'" rows="3" style="width:100%;box-sizing:border-box;margin:4px 0;font:12.5px system-ui;border:1px solid #cbd5e1;border-radius:6px;padding:5px">'+esc(d.draft||'')+'</textarea>'
+    +'<button onclick="fbrDraftSend('+d.id+')" style="background:#16a34a;color:#fff;border:0;border-radius:6px;padding:5px 10px;font-weight:700;cursor:pointer">&#10003; Approve &amp; Send</button> '
+    +'<button onclick="fbrDraftDismiss('+d.id+')" style="border:1px solid #cbd5e1;background:#fff;border-radius:6px;padding:5px 10px;cursor:pointer">Dismiss</button></div>';
+}
+async function fbrDraftSend(id){
+  var ta=document.getElementById('fbr-d-'+id); var txt=ta?ta.value.trim():''; if(!txt){ showToast('The reply is empty','error'); return; }
+  try{ await sbFetch('mp_reply_drafts?id=eq.'+id,'PATCH',{draft:txt,status:'approved',approved_by:(currentUser&&currentUser.name)||'CRM'}); showToast('Approved. Your Mac will send it within a minute or two.','success'); }
+  catch(e){ showToast('Could not approve: '+String(e).slice(0,120),'error'); }
+  fbrLoad();
+}
+async function fbrDraftDismiss(id){
+  try{ await sbFetch('mp_reply_drafts?id=eq.'+id,'PATCH',{status:'dismissed'}); }catch(e){ showToast('Could not dismiss','error'); }
+  fbrLoad();
+}
 async function fbrHandled(id){
   fbrItems=fbrItems.filter(function(x){return x.id!==id;}); fbrRender();
   try{ await sbFetch('mp_listings?id=eq.'+id,'PATCH',{reply_unread:false}); (mpListings||[]).forEach(function(l){ if(l.id===id) l.reply_unread=false; }); }catch(e){ showToast('Could not mark handled','error'); fbrLoad(); }
@@ -16599,7 +16636,7 @@ function renderSlack(){
       +(sel.rec?'<button class="btn btn-secondary btn-sm" onclick="slOpenLead()">Open lead</button>':(sel.ctype!=='im'?'<button class="btn btn-secondary btn-sm" onclick="slBackfill(\''+esc(sel.channel)+'\')">Load earlier</button>':''))
       +'<button class="btn btn-secondary btn-sm ib-back" onclick="slBack()">&larr; Back</button></div>'
       +'<div class="ib-msgs" id="sl-msgs">'+sel.rows.map(slBubble).join('')+'</div>'
-      +'<div class="ib-cmp"><textarea id="sl-text" class="form-input" placeholder="Write a message to '+esc(nm2.n)+'. It posts from the CRM bot with your name."></textarea><div style="display:flex;gap:8px;align-items:center"><span style="font-size:12px;color:var(--text3)">'+(sel.rows[0].via==='user'?'Sends from your own Slack account':'Posts in Slack right away')+'</span><span style="flex:1"></span><span id="sl-err" style="color:#dc2626;font-size:12px;font-weight:600"></span><button id="sl-send" class="btn btn-primary btn-sm" onclick="slSend()">&#128172; Send</button></div></div>';
+      +'<div class="ib-cmp"><textarea id="sl-text" class="form-input" placeholder="Write a message to '+esc(nm2.n)+'. It posts from the CRM bot with your name."></textarea><div style="display:flex;gap:8px;align-items:center"><button id="sl-send" class="btn btn-primary btn-sm" onclick="slSend()">&#128172; Send</button><span style="font-size:12px;color:var(--text3)">'+(sel.rows[0].via==='user'?'Sends from your own Slack account':'Posts in Slack right away')+'</span><span style="flex:1"></span><span id="sl-err" style="color:#dc2626;font-size:12px;font-weight:600"></span></div></div>';
   }
   var st=slStatus||{};
   var dmBar=(slDm&&!slDm.connected)?'<div style="background:#f3e8ff;border:1px solid #d8b4fe;color:#581c87;border-radius:10px;padding:10px 14px;margin:8px 0;font-size:13px">Your DMs with Biruk, Zablon and their group are not copied yet. '+(slDm.connect_url?'<a href="'+esc(slDm.connect_url)+'" target="_blank" rel="noopener" style="font-weight:700;color:#581c87">Connect my Slack</a>':'Ask Claude for the connect link.')+'</div>':'';
