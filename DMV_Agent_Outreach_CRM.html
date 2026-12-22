@@ -874,6 +874,7 @@
 <div id="ask-root"></div>
 <div id="toast" class="toast"></div>
 
+<script src="deal-template.js?v=1"></script>
 <script>
 const SHEET_ID = "1x7Vh___fW_rLXhXWPTE8-jBkXb7nDlPycm4_JYB5MsY";
 const SHEET_URL = `https://docs.google.com/spreadsheets/d/${SHEET_ID}/edit`;
@@ -4931,10 +4932,12 @@ function propFromDb(r){ return {id:r.id,address:r.address||'',headerPhoto:r.head
   compsPhotos:Array.isArray(r.comps_photos)?r.comps_photos:[],notes:r.notes||'',
   photos:Array.isArray(r.photos)?r.photos:[],photosLink:r.photos_link||'',
   status:r.status||'active',shareToken:r.share_token||'',createdBy:r.created_by||'',createdAt:r.created_at||'',
+  email:r.email_fields||{},
   sourceType:r.source_type||'',contactName:r.contact_name||'',contactEmail:r.contact_email||'',contactPhone:r.contact_phone||''}; }
 function propToDb(p){ return {address:p.address||'',header_photo:p.headerPhoto||'',price:p.price||'',arv:p.arv||'',beds:p.beds||'',baths:p.baths||'',
   sqft:p.sqft||'',basement:p.basement||'',description:p.description||'',comps:p.comps||'',
   comps_photos:p.compsPhotos||[],notes:p.notes||'',photos:p.photos||[],photos_link:p.photosLink||'',status:p.status||'active',
+  email_fields:p.email||{},
   source_type:p.sourceType||'',contact_name:p.contactName||'',contact_email:p.contactEmail||'',contact_phone:p.contactPhone||'',
   updated_at:new Date().toISOString()}; }
 async function crmPropsFetch(){
@@ -4949,14 +4952,17 @@ async function crmPropDeleteDb(id){ await sbFetch(PROP_PATH+'?id=eq.'+id,'DELETE
 function crmPropById(id){ id=+id; return (crmProps||[]).find(function(p){ return +p.id===id; }); }
 function propShareUrl(id){
   var p=crmPropById(id);
+  if(p&&p.email&&p.email.linkToken) return DISPO_DEAL_BASE + encodeURIComponent(p.email.linkToken);
   // Prefer the non-enumerable token link; fall back to the legacy id link only if a token isn't loaded yet.
   return (p&&p.shareToken) ? (DISPO_DEAL_BASE + encodeURIComponent(p.shareToken))
                            : (GITHUB_PAGES_URL + '?shared=property&id=' + id);
 }
 // Readable-but-unguessable share token: street-address slug + a short random tail.
 // (e.g. "2404-metts-dr-k7f2a") — friendlier than raw hex, still not enumerable.
+function dispoHouseNo(a){ var m=String(a||'').match(/^\s*(\d+)/); return m?m[1]:''; }
+function dispoShows(text,num){ return new RegExp('(^|[^0-9])'+num+'(?![0-9])').test(String(text||'')); }
 function dispoSlugToken(address){
-  var base=String(address||'').split(',')[0].toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'').slice(0,40);
+  var base=String(address||'').split(',')[0].replace(/^\s*\d+[-a-z0-9]*\s+/i,'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'').slice(0,40);
   if(!base) base='deal';
   var chars='abcdefghijklmnopqrstuvwxyz0123456789', tail='';
   for(var i=0;i<5;i++) tail+=chars.charAt(Math.floor(Math.random()*chars.length));
@@ -4965,6 +4971,12 @@ function dispoSlugToken(address){
 
 // ---- Property builder (draft) ----
 function dispoReadForm(){
+  if(document.getElementById('dp-em-publicAddress')){
+    var em=Object.assign({},dispoDraft.email);
+    ['publicAddress','cityState','headline','rehab','highlights','compNote','subject'].forEach(function(k){ var el=document.getElementById('dp-em-'+k); if(el) em[k]=el.value.trim(); });
+    em.comps=[0,1,2,3].map(function(i){ return {addr:document.getElementById('dp-cmpa'+i).value.trim(), price:document.getElementById('dp-cmpp'+i).value.trim()}; }).filter(function(c){ return c.addr||c.price; });
+    dispoDraft.email=em;
+  }
   ['address','price','arv','beds','baths','sqft','basement'].forEach(function(k){
     var el=document.getElementById('dp-'+k); if(el) dispoDraft[k]=el.value;
   });
@@ -5013,14 +5025,14 @@ function dispoRenderHeaderStrip(){
   strip.innerHTML='<div class="dp-thumb"><img src="'+esc(dispoDraft.headerPhoto)+'" alt=""><button class="dp-thumb-x" title="Remove" onclick="dispoRemoveHeader()">&times;</button></div>';
 }
 // Live preview of the current (unsaved) form as the branded buyer flyer, in a modal iframe.
-function dispoPreviewDraft(){
+function dispoPreviewDraft(kind){
   dispoReadForm();
-  var doc='<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head><body style="margin:0">'+dispoFlyerHTML(dispoDraft)+'</body></html>';
+  var doc = kind==='email' ? DealTemplate.email(dispoDraft, dispoDraft.id?propShareUrl(dispoDraft.id):'') : DealTemplate.page(dispoDraft);
   var srcdoc=doc.replace(/&/g,'&amp;').replace(/"/g,'&quot;');
   document.getElementById('modal-container').innerHTML =
     '<div class="modal-overlay" onclick="if(event.target===this)closeModal()">'
     + '<div class="modal" style="max-width:840px;width:96%;height:90vh;padding:0;overflow:hidden;display:flex;flex-direction:column">'
-      + '<div class="modal-header" style="border-radius:16px 16px 0 0"><div class="modal-title">&#128065; Deal Preview <span style="font-weight:400;color:var(--text3);font-size:12px">&mdash; how buyers see it (not saved yet)</span></div><button class="modal-close-btn" onclick="closeModal()">&#10005;</button></div>'
+      + '<div class="modal-header" style="border-radius:16px 16px 0 0"><div class="modal-title">&#128065; '+(kind==='email'?'Email':'Buyer page')+' preview <span style="font-weight:400;color:var(--text3);font-size:12px">'+(kind==='email'?'&mdash; Subject: '+esc(DealTemplate.subject(dispoDraft)):'&mdash; how buyers see it')+'</span></div><button class="modal-close-btn" onclick="closeModal()">&#10005;</button></div>'
       + '<iframe srcdoc="'+srcdoc+'" style="flex:1;width:100%;border:0;background:#f5f7f9"></iframe>'
     + '</div></div>';
 }
@@ -5102,13 +5114,17 @@ async function dispoSaveDeal(){
   dispoReadForm();
   if(!dispoDraft.address && !dispoDraft.price){ showToast('Add at least an address or price first','error'); return; }
   var btn=document.getElementById('dp-savebtn'); if(btn){ btn.disabled=true; btn.textContent='Saving…'; }
+  var num=dispoHouseNo(dispoDraft.address), pub=(dispoDraft.email||{}).publicAddress||'';
+  var known=(crmPropById(dispoDraft.id)||dispoDraft).shareToken||'';
+  if(num && pub && !dispoShows(pub,num) && !dispoDraft.email.linkToken && known.split('-').indexOf(num)>=0) dispoDraft.email.linkToken=dispoSlugToken(pub);
   try{
     if(dispoDraft.id){ await crmPropUpdate(dispoDraft); var idx=(crmProps||[]).findIndex(function(p){return +p.id===+dispoDraft.id;}); if(idx>=0) crmProps[idx]=JSON.parse(JSON.stringify(dispoDraft)); }
-    else { var saved=await crmPropInsert(dispoDraft); if(saved){ dispoDraft.id=saved.id; (crmProps=crmProps||[]).unshift(saved); } }
+    else { var saved=await crmPropInsert(dispoDraft); if(saved){ dispoDraft.id=saved.id; dispoDraft.shareToken=saved.shareToken; (crmProps=crmProps||[]).unshift(saved); } }
     showToast('Deal saved — link ready','success');
     var dealsEl=document.getElementById('dp-deals'); if(dealsEl) dealsEl.innerHTML=dispoDealsHTML();
     if(btn){ btn.disabled=false; btn.textContent='💾 Update Deal'; }
     dispoShowLink(dispoDraft.id);
+    return true;
   }catch(e){ showToast('Save failed — check connection','error'); if(btn){ btn.disabled=false; btn.textContent='💾 Save Deal & Get Link'; } }
 }
 function dispoShowLink(id){
@@ -5125,7 +5141,7 @@ function dispoShowLink(id){
     +'</div></div>';
 }
 function dispoMessageText(p){
-  var lines=[]; lines.push('🏠 New deal'+(p.address?' — '+p.address.trim():''));
+  var lines=[]; var shown=((p.email||{}).publicAddress||p.address||'').trim(); lines.push('🏠 New deal'+(shown?' — '+shown:''));
   var bits=[]; if(p.price) bits.push(p.price.trim()); var spec=[];
   if(p.beds) spec.push(p.beds.trim()+'bd'); if(p.baths) spec.push(p.baths.trim()+'ba'); if(p.sqft) spec.push(p.sqft.trim()+'sqft');
   if(spec.length) bits.push(spec.join('/')); if(bits.length) lines.push(bits.join(' · '));
@@ -5172,6 +5188,7 @@ function renderDispo(){
     return;
   }
   var areas=buyerAreas();
+  crmOffersFetch(); // fills the offers into the saved deals when they arrive
   var hotCount=(crmBuyers||[]).filter(function(b){return b.hot;}).length;
   var d=dispoDraft;
   var fld=function(k,label,ph){ return '<div class="form-field"><label class="form-label">'+label+'</label>'
@@ -5223,6 +5240,7 @@ function renderDispo(){
             + '<div style="display:flex;gap:6px;margin-top:8px"><input id="dp-pastelinks" class="form-input"><button class="btn btn-secondary btn-sm" onclick="dispoAddPastedLinks()">Add</button></div>'
           + '</div>'
           + '<div class="form-field full"><label class="form-label">Photo folder link <span style="font-weight:400;color:var(--text3)">(optional — Dropbox/Drive)</span></label><input id="dp-photoslink" class="form-input" value="'+esc(d.photosLink)+'"></div>'
+          + dispoEmailFieldsHTML(d)
           + '<div class="form-field full" style="border-top:2px solid var(--border);margin-top:8px;padding-top:14px">'
             + '<label class="form-label">&#128274; Internal &mdash; Our Records <span style="font-weight:400;color:var(--text3)">(private &mdash; NOT shown on the flyer)</span></label>'
             + '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">'
@@ -5236,10 +5254,12 @@ function renderDispo(){
           + '</div>'
         + '</div>'
         + '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">'
-          + '<button class="btn btn-secondary btn-sm" onclick="dispoPreviewDraft()">&#128065; Preview</button>'
+          + '<button class="btn btn-secondary btn-sm" onclick="dispoPreviewDraft(\'page\')">&#128065; Preview Page</button>'
+          + '<button class="btn btn-secondary btn-sm" onclick="dispoPreviewDraft(\'email\')">&#9993;&#65039; Preview Email</button>'
           + '<button class="btn btn-primary btn-sm" id="dp-savebtn" onclick="dispoSaveDeal()">&#128190; Save Deal &amp; Get Link</button>'
           + '<button class="btn btn-secondary btn-sm" onclick="dispoClearDraft()">Clear</button>'
         + '</div>'
+        + dispoSendHTML()
         + '<div id="dp-linkwrap" style="display:none;margin-top:12px"></div>'
       + '</div>'
     // ---- Saved deals ----
@@ -5505,6 +5525,76 @@ function jvSend(id){
     } else { err.textContent=(d&&d.error)||'Could not send.'; btn.disabled=false; btn.innerHTML=old; }
   }).catch(function(){ err.textContent='Network error. Please try again.'; btn.disabled=false; btn.innerHTML=old; });
 }
+// ---- Buyer email (GoHighLevel) + offers. Layout lives in deal-template.js (same design for email and buyer page). ----
+function dispoEmailFieldsHTML(d){
+  var em=d.email||{}, comps=em.comps||[];
+  var f=function(k,label,ph,full){ return '<div class="form-field'+(full?' full':'')+'"><label class="form-label">'+label+'</label><input id="dp-em-'+k+'" class="form-input" placeholder="'+ph+'" value="'+esc(em[k]||'')+'"></div>'; };
+  var h='<div class="form-field full" style="border-top:2px solid var(--border);margin-top:8px;padding-top:14px"><label class="form-label">&#9993;&#65039; Buyer email <span style="font-weight:400;color:var(--text3)">(price, ARV, beds, photos come from the fields above)</span></label></div>'
+    + f('publicAddress','Address as buyers see it','e.g. 21xxx Saratoga Dr, Lexington Park, MD 20653',true)
+    + f('headline','Headline','Light Rehab Investment Opportunity') + f('rehab','Rehab level','Light')
+    + f('cityState','Big title (blank = city, state)','') + f('subject','Email subject (blank = automatic)','')
+    + '<div class="form-field full"><label class="form-label">Deal highlights <span style="font-weight:400;color:var(--text3)">(one per line, blank = automatic)</span></label><textarea id="dp-em-highlights" class="form-input" rows="3">'+esc(em.highlights||'')+'</textarea></div>'
+    + '<div class="form-field full"><label class="form-label">Comps in the email <span style="font-weight:400;color:var(--text3)">(address + sold price)</span></label>';
+  for(var i=0;i<4;i++){ var c=comps[i]||{}; h+='<div style="display:flex;gap:6px;margin-bottom:6px"><input id="dp-cmpa'+i+'" class="form-input" style="flex:2" placeholder="Comp '+(i+1)+' address" value="'+esc(c.addr||'')+'"><input id="dp-cmpp'+i+'" class="form-input" style="flex:1" placeholder="Sold price" value="'+esc(c.price||'')+'"></div>'; }
+  return h+'</div>'+f('compNote','Note under comps','',true);
+}
+function dispoSendHTML(){
+  if(!isOwner()) return '';
+  return '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px">'
+    +'<input id="dp-testto" class="form-input" style="max-width:260px" type="email" value="'+esc((authSession&&authSession.user&&authSession.user.email)||'')+'">'
+    +'<button class="btn btn-secondary btn-sm" id="dp-testbtn" onclick="dispoEmailTest()">1. Send Test to me</button>'
+    +'<button class="btn btn-primary btn-sm" id="dp-sendbtn" onclick="dispoEmailSend()">2. Send to DMV buyers</button></div>';
+}
+async function dispoEmailCall(body){
+  await authRefreshIfNeeded();
+  var r=await fetch(SUPABASE_URL+'/functions/v1/deal-email',{method:'POST',headers:{'apikey':SUPABASE_KEY,'Authorization':'Bearer '+sbAuthToken(),'Content-Type':'application/json'},body:JSON.stringify(body)});
+  var j=await r.json().catch(function(){ return {}; });
+  if(!j.ok) throw new Error(j.detail||j.message||('Failed ('+r.status+')'));
+  return j;
+}
+// Saves first so the email, the buyer page and the link all match what is on screen.
+async function dispoEmailPayload(){
+  if(!(await dispoSaveDeal()) || !dispoDraft.id) return null;
+  if(!(dispoDraft.email||{}).publicAddress){ showToast('Fill "Address as buyers see it" first','error'); return null; }
+  var p=crmPropById(dispoDraft.id)||dispoDraft;
+  var num=dispoHouseNo(p.address), em=p.email||{};
+  if(num && !dispoShows(em.publicAddress,num)){
+    var seen=[p.description,p.notes,p.comps,em.highlights,em.compNote,em.headline,em.cityState,em.subject];
+    if(seen.some(function(t){ return new RegExp('\\b'+num+'\\b').test(String(t||'')); })){ showToast('Your text still shows house number '+num+'. Remove it, then try again.','error'); return null; }
+  }
+  if(!p.shareToken){ showToast('This deal has no buyer link yet — press Refresh under Saved Deals','error'); return null; }
+  return {property_id:dispoDraft.id, subject:DealTemplate.subject(p), html:DealTemplate.email(p, propShareUrl(dispoDraft.id))};
+}
+async function dispoEmailBusy(id, fn){
+  var b=document.getElementById(id); if(b) b.disabled=true;
+  try{ await fn(); }catch(e){ alert(e.message); }
+  b=document.getElementById(id); if(b) b.disabled=false;
+}
+function dispoEmailTest(){ return dispoEmailBusy('dp-testbtn', async function(){
+  var to=(document.getElementById('dp-testto').value||'').trim(); if(!to) return showToast('Type the test email address','error');
+  var p=await dispoEmailPayload(); if(!p) return;
+  await dispoEmailCall(Object.assign({action:'test',to:to},p));
+  showToast('Test sent to '+to+' — check your inbox','success');
+}); }
+function dispoEmailSend(){ return dispoEmailBusy('dp-sendbtn', async function(){
+  var p=await dispoEmailPayload(); if(!p) return;
+  var c=await dispoEmailCall({action:'count',property_id:p.property_id});
+  if(!confirm((c.last_sent?'⚠️ You ALREADY emailed this deal on '+new Date(c.last_sent).toLocaleString()+'. This sends it to everyone AGAIN.\n\n':'')+'Send "'+p.subject+'" NOW to up to '+c.count.toLocaleString()+' people tagged "'+c.tag+'"?\n\nThis cannot be undone.')) return;
+  var j=await dispoEmailCall(Object.assign({action:'send',expect_count:c.count,resend:!!c.last_sent},p));
+  alert('Sent to GoHighLevel for up to '+j.count.toLocaleString()+' buyers. Check Campaigns in GoHighLevel for results.');
+}); }
+var crmOffers=null;
+async function crmOffersFetch(){
+  try{ crmOffers=await sbFetch('crm_deal_offers?select=*&order=created_at.desc&limit=500')||[]; }catch(e){ crmOffers=[]; }
+  var el=document.getElementById('dp-deals'); if(el) el.innerHTML=dispoDealsHTML();
+}
+function dispoOffersHTML(id){
+  var list=(crmOffers||[]).filter(function(o){ return +o.property_id===+id; });
+  if(!list.length) return '';
+  return '<details style="margin:6px 0;font-size:12px" open><summary style="cursor:pointer;font-weight:700;color:#15803d">&#128176; '+list.length+' offer'+(list.length>1?'s':'')+'</summary>'
+    +list.map(function(o){ return '<div style="border-top:1px solid var(--border);padding:5px 0"><b>'+esc(o.amount)+'</b> &middot; '+esc(o.name)+(o.phone?' &middot; <a href="tel:'+esc(o.phone)+'">'+esc(o.phone)+'</a>':'')+(o.email?' &middot; <a href="mailto:'+esc(o.email)+'">'+esc(o.email)+'</a>':'')
+      +(o.message?'<div style="color:var(--text3)">'+esc(o.message)+'</div>':'')+'<div style="color:var(--text4)">'+esc(new Date(o.created_at).toLocaleString())+'</div></div>'; }).join('')+'</details>';
+}
 function dispoDealsHTML(){
   var list=(crmProps||[]);
   if(!list.length) return '<div style="padding:24px;text-align:center;color:var(--text4);font-size:13px;border:1px dashed var(--border);border-radius:10px">No saved deals yet. Build one above and hit Save.</div>';
@@ -5516,6 +5606,7 @@ function dispoDealsHTML(){
         +'<div class="dp-deal-addr">'+esc(p.address||'(no address)')+'</div>'
         +'<div class="dp-deal-meta">'+(p.price?'<b>'+esc(p.price)+'</b>':'')+(spec.length?' &middot; '+esc(spec.join('/')):'')+(p.photos&&p.photos.length?' &middot; '+p.photos.length+' 📷':'')+'</div>'
         +((p.sourceType||p.contactName)?'<div class="dp-deal-meta" style="margin-top:3px">'+(p.sourceType?'<span class="lt-chip" style="color:#3730a3;background:#e0e7ff">'+esc(p.sourceType)+'</span> ':'')+(p.contactName?'<span style="color:var(--text3)">'+esc(p.contactName)+'</span>':'')+'</div>':'')
+        +dispoOffersHTML(p.id)
         +'<div class="dp-deal-acts">'
           +'<button class="btn btn-primary btn-sm" onclick="dispoCopyLink('+p.id+')">📋 Link</button>'
           +'<button class="btn btn-secondary btn-sm" onclick="dispoCopyMessage('+p.id+')">💬 Msg</button>'
@@ -18013,7 +18104,8 @@ async function initSharedPropertyByToken(token){
     var data = await r.json();
     if(!r.ok || !data || !data.property){ document.getElementById('app').innerHTML='<div style="padding:60px;text-align:center;color:var(--text3)"><h2>Deal not found</h2><p>This link may be out of date. Ask for a new one.</p></div>'; return; }
     var q=data.property;
-    renderSharedPropertyView({address:q.address||'',headerPhoto:q.header_photo||'',price:q.price||'',arv:q.arv||'',beds:q.beds||'',baths:q.baths||'',sqft:q.sqft||'',basement:q.basement||'',description:q.description||'',comps:q.comps||'',compsPhotos:Array.isArray(q.comps_photos)?q.comps_photos:[],notes:q.notes||'',photos:Array.isArray(q.photos)?q.photos:[],photosLink:q.photos_link||''});
+    renderSharedPropertyView({address:q.address||'',headerPhoto:q.header_photo||'',price:q.price||'',arv:q.arv||'',beds:q.beds||'',baths:q.baths||'',sqft:q.sqft||'',basement:q.basement||'',description:q.description||'',comps:q.comps||'',compsPhotos:Array.isArray(q.comps_photos)?q.comps_photos:[],notes:q.notes||'',photos:Array.isArray(q.photos)?q.photos:[],photosLink:q.photos_link||'',email:q.email_fields||{}});
+    DealTemplate.wire(document.getElementById('app'), token);
   }catch(e){ document.getElementById('app').innerHTML='<div style="padding:60px;text-align:center;color:var(--text3)"><h2>Could not load</h2><p>Please try again.</p></div>'; }
 }
 // ---- Public shared PROPERTY page (?shared=property&id=) — legacy, reads crm_properties by id (for already-sent links) ----
@@ -18066,100 +18158,7 @@ function mfHas(html){ return mfSanitize(html).replace(/<[^>]*>/g,'').replace(/&n
 // Buyer "Submit an offer" — opens their email app to contact@mestate.info, subject = address,
 // body pre-filled with the typed name/offer/contact. Self-contained; works on the CRM token
 // page AND the pasted GHL page (mfSubmitOffer MUST be added to the GHL extractor list).
-function mfSubmitOffer(btn){
-  var box=btn.closest('.mf-offer'); if(!box) return;
-  var n=(box.querySelector('.mf-oname').value||'').trim();
-  var o=(box.querySelector('.mf-ooffer').value||'').trim();
-  var c=(box.querySelector('.mf-ocontact').value||'').trim();
-  if(!n||!c){ alert('Please add your name and a contact (phone or email).'); return; }
-  var a=btn.getAttribute('data-addr')||'this property', em=btn.getAttribute('data-email')||'', e=encodeURIComponent;
-  window.location.href='mailto:'+em+'?subject='+e('Offer on '+a)
-    +'&body='+e('I would like to submit an offer on '+a+'.\n\nName: '+n+'\nOffer Price: '+o+'\nContact: '+c);
-  var t=box.querySelector('.mf-othanks');
-  if(t){ t.style.display='block'; t.textContent='✅ Thanks! Your email is opening — press send to submit your offer for '+a+'.'; }
-}
-// Full branded buyer flyer (navy + gold). Self-contained styles; used by the CRM's own shared
-// page AND mirrored in the GHL page snippet. Reads the crm_properties fields + brand constants.
-function dispoFlyerHTML(p){
-  var phone=(DISPO_CTA_PHONE||'').replace(/[^+0-9]/g,'');
-  var ig=DISPO_IG_URL||'', site=DISPO_SITE_URL||'', jv=DISPO_JV_URL||(phone?('tel:'+phone):'#');
-  var IG='<svg viewBox="0 0 24 24"><path d="M12 2.2c3.2 0 3.6 0 4.9.1 1.2.1 1.8.2 2.2.4.6.2 1 .5 1.4.9.4.4.7.8.9 1.4.2.4.3 1 .4 2.2.1 1.3.1 1.7.1 4.9s0 3.6-.1 4.9c-.1 1.2-.2 1.8-.4 2.2-.2.6-.5 1-.9 1.4-.4.4-.8.7-1.4.9-.4.2-1 .3-2.2.4-1.3.1-1.7.1-4.9.1s-3.6 0-4.9-.1c-1.2-.1-1.8-.2-2.2-.4-.6-.2-1-.5-1.4-.9-.4-.4-.7-.8-.9-1.4-.2-.4-.3-1-.4-2.2C2.2 15.6 2.2 15.2 2.2 12s0-3.6.1-4.9c.1-1.2.2-1.8.4-2.2.2-.6.5-1 .9-1.4.4-.4.8-.7 1.4-.9.4-.2 1-.3 2.2-.4C8.4 2.2 8.8 2.2 12 2.2m0 5.88a3.92 3.92 0 100 7.84 3.92 3.92 0 000-7.84m0 6.47a2.55 2.55 0 110-5.1 2.55 2.55 0 010 5.1m5-6.63a.92.92 0 11-1.84 0 .92.92 0 011.84 0"/></svg>';
-  var WEB='<svg viewBox="0 0 24 24"><path d="M12 2a10 10 0 100 20 10 10 0 000-20m6.9 6h-2.9a15.7 15.7 0 00-1.3-3.4A8 8 0 0118.9 8M12 4c.8 1.1 1.4 2.4 1.8 4h-3.6c.4-1.6 1-2.9 1.8-4M4.3 14a7.8 7.8 0 010-4h3a17.6 17.6 0 000 4m.8 2h2.9c.3 1.2.7 2.4 1.3 3.4A8 8 0 015.1 16m2.6-8H5.1a8 8 0 013.9-3.4C8.5 5.6 8 6.8 7.7 8M12 20c-.8-1.1-1.4-2.4-1.8-4h3.6c-.4 1.6-1 2.9-1.8 4m2.2-6H9.8a15.6 15.6 0 010-4h4.4a15.6 15.6 0 010 4m.5 5.4c.5-1 1-2.2 1.3-3.4h2.9a8 8 0 01-4.2 3.4M16.7 14a17.6 17.6 0 000-4h3a7.8 7.8 0 010 4"/></svg>';
-  var logo=DISPO_LOGO_URL?('<img src="'+esc(DISPO_LOGO_URL)+'" alt="Mestate" style="height:46px;width:auto;display:block">')
-    :('<span class="mf-mark">M</span><span class="mf-word">MESTATE<small>PROPERTIES</small></span>');
-  var social=function(cls){ return '<div class="'+cls+'">'
-      +'<a href="'+esc(ig||'#')+'" target="_blank" title="Instagram">'+IG+'</a>'
-      +'<a href="'+esc(site||'#')+'" target="_blank" title="Website">'+WEB+'</a></div>'; };
-  var stats=[];
-  if(p.beds) stats.push(['#',p.beds,'Beds']); if(p.baths) stats.push(['#',p.baths,'Baths']);
-  if(p.sqft) stats.push(['#',p.sqft,'Sq Ft']); if(p.basement) stats.push(['#',p.basement,'Basement']);
-  var statHTML=stats.length?('<div class="mf-card"><h2>&#127968; Property Details</h2><div class="mf-stats">'
-    +stats.map(function(s){return '<div class="mf-stat"><div class="v">'+esc(s[1])+'</div><div class="k">'+esc(s[2])+'</div></div>';}).join('')+'</div></div>'):'';
-  var gal=(p.photos&&p.photos.length)?('<div class="mf-card"><h2>&#128247; Property Photos</h2><div class="mf-gal">'
-    +p.photos.map(function(u){return '<a href="'+esc(u)+'" target="_blank"><img src="'+esc(u)+'" loading="lazy" alt=""></a>';}).join('')+'</div>'
-    +(p.photosLink?'<a class="mf-link" href="'+esc(p.photosLink)+'" target="_blank">&#128193; View all photos</a>':'')+'</div>')
-    :(p.photosLink?('<div class="mf-card"><h2>&#128247; Property Photos</h2><a class="mf-link" href="'+esc(p.photosLink)+'" target="_blank">&#128193; View all photos</a></div>'):'');
-  var priceHTML=(p.price||p.arv)?('<div class="mf-card"><h2>&#128176; The Numbers</h2><div class="mf-price-grid">'
-    +(p.price?'<div class="mf-pb mf-ask"><div class="lbl">Asking Price</div><div class="amt">'+esc(mfMoney(p.price))+'</div></div>':'')
-    +(p.arv?'<div class="mf-pb mf-arv"><div class="lbl">ARV</div><div class="amt">'+esc(mfMoney(p.arv))+'</div></div>':'')+'</div></div>'):'';
-  var compImgs=(p.compsPhotos&&p.compsPhotos.length)?('<div class="mf-compimgs">'
-    +p.compsPhotos.map(function(u){return '<a href="'+esc(u)+'" target="_blank"><img src="'+esc(u)+'" loading="lazy" alt=""></a>';}).join('')+'</div>'):'';
-  var compsHTML=(mfHas(p.comps)||compImgs)?('<div class="mf-card"><h2>&#128202; Comparable Sales</h2>'
-    +(mfHas(p.comps)?'<div class="mf-comps mf-rt">'+mfSanitize(p.comps)+'</div>':'')+compImgs+'</div>'):'';
-  var notesHTML=mfHas(p.notes)?('<div class="mf-card"><h2>&#128221; Deal Notes</h2><div class="mf-comps mf-rt">'+mfSanitize(p.notes)+'</div></div>'):'';
-  var ctaBtns='';
-  if(phone) ctaBtns+='<a class="mf-btn mf-gold" href="tel:'+esc(phone)+'">&#128222; Contact Us</a>';
-  if(phone) ctaBtns+='<a class="mf-btn mf-ghost" href="sms:'+esc(phone)+'">&#128172; Text Micky</a>';
-  if(DISPO_CTA_EMAIL) ctaBtns+='<a class="mf-btn mf-ghost" href="mailto:'+esc(DISPO_CTA_EMAIL)+'">&#9993;&#65039; Email</a>';
-  return ''
-  +'<style>'
-  +'.mf *{box-sizing:border-box;margin:0;padding:0}.mf{--nv:#0e2438;--nv2:#16324b;--gd:#c69a4c;--gdd:#a97f34;--ink:#0f172a;--mut:#5b6b7b;--ln:#e6ebf0;--grn:#1c7a4d;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;background:#f5f7f9;color:var(--ink);line-height:1.55}'
-  +'.mf a{color:inherit}.mf .wrap{max-width:680px;margin:0 auto}'
-  +'.mf-head{background:#fff;color:var(--nv);position:sticky;top:0;z-index:20;border-bottom:1px solid var(--ln)}.mf-head .wrap{display:flex;align-items:center;justify-content:space-between;padding:12px 20px}'
-  +'.mf-logo{display:flex;align-items:center;gap:10px;font-weight:800;font-size:18px}.mf-mark{width:34px;height:34px;border-radius:9px;background:linear-gradient(135deg,var(--gd),var(--gdd));display:flex;align-items:center;justify-content:center;color:#0e2438;font-weight:900;font-size:18px}.mf-word{line-height:1.05}.mf-word small{display:block;font-size:9px;letter-spacing:3px;color:var(--gd);font-weight:700}'
-  +'.mf-soc,.mf-fsoc{display:flex;gap:10px}.mf-soc a{width:34px;height:34px;border-radius:8px;background:#f2f5f8;border:1px solid var(--ln);display:flex;align-items:center;justify-content:center;color:var(--nv)}.mf-soc a:hover{background:var(--gd);border-color:var(--gd);color:var(--nv)}.mf-fsoc a:hover{background:var(--gd);color:var(--nv)}.mf-soc svg,.mf-fsoc svg{width:17px;height:17px;fill:currentColor}'
-  +'.mf-hero{background:var(--nv);color:#fff;padding:18px 20px 22px}.mf-hero h1{font-size:25px;line-height:1.15;margin:0 0 4px;font-weight:800}.mf-hero .desc{color:#cdd8e2;font-size:14px}'
-  +'.mf-hero-wrap{display:flex;gap:18px;align-items:flex-start}.mf-hero-text{flex:1;min-width:0}.mf-hero-photo{flex:0 0 220px;width:220px}.mf-hero-photo img{width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:14px;display:block;box-shadow:0 10px 30px rgba(0,0,0,.35)}'
-  +'.mf-rt p{margin:0 0 8px}.mf-rt p:last-child{margin-bottom:0}.mf-rt ul,.mf-rt ol{margin:6px 0 8px 22px}.mf-rt li{margin:3px 0}.mf-rt b,.mf-rt strong{font-weight:800}'
-  +'.mf-body{padding:22px 20px 40px}.mf-card{background:#fff;border:1px solid var(--ln);border-radius:16px;box-shadow:0 6px 24px rgba(14,36,56,.06);padding:22px;margin-bottom:18px}.mf-card h2{font-size:13px;text-transform:uppercase;letter-spacing:1.2px;color:var(--gdd);font-weight:800;margin-bottom:14px}'
-  +'.mf-gal{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}.mf-gal a{border-radius:11px;overflow:hidden;aspect-ratio:4/3;background:#dde5ec;display:block}.mf-gal img{width:100%;height:100%;object-fit:cover;display:block}'
-  +'.mf-compimgs{display:grid;grid-template-columns:1fr;gap:12px;margin-top:12px}@media(min-width:640px){.mf-compimgs{grid-template-columns:1fr 1fr}}.mf-compimgs a{display:block;border-radius:12px;overflow:hidden}.mf-compimgs img{width:100%;height:auto;max-height:none;object-fit:contain;border-radius:12px;border:1px solid var(--ln);display:block;background:#fff}'
-  +'.mf-link{display:inline-flex;align-items:center;gap:8px;margin-top:14px;text-decoration:none;font-weight:700;font-size:14px;color:var(--nv);border:1.5px solid var(--ln);border-radius:11px;padding:11px 16px}.mf-link:hover{border-color:var(--gd)}'
-  +'.mf-stats{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}.mf-stat{background:#f7f9fb;border:1px solid var(--ln);border-radius:13px;padding:16px 8px;text-align:center}.mf-stat .v{font-size:20px;font-weight:800;color:var(--nv)}.mf-stat .k{font-size:11px;text-transform:uppercase;letter-spacing:.6px;color:var(--mut);margin-top:3px;font-weight:600}'
-  +'.mf-price-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}.mf-pb{border-radius:14px;padding:18px;text-align:center}.mf-ask{background:linear-gradient(135deg,var(--nv),var(--nv2));color:#fff}.mf-arv{background:#f2f8f4;border:1.5px solid #cfe7da}.mf-pb .lbl{font-size:11px;text-transform:uppercase;letter-spacing:1px;font-weight:800}.mf-ask .lbl{color:var(--gd)}.mf-arv .lbl{color:var(--grn)}.mf-pb .amt{font-size:28px;font-weight:900;margin-top:6px}'
-  +'.mf-comps{font-size:14.5px;color:#33414f;white-space:pre-line}'
-  +'.mf-cta{background:linear-gradient(135deg,var(--nv),var(--nv2));color:#fff;border-radius:16px;padding:26px 22px;text-align:center;margin-bottom:18px}.mf-cta h3{font-size:20px;font-weight:800;margin-bottom:6px}.mf-cta p{color:#cdd8e2;font-size:14px;max-width:480px;margin:0 auto 16px}.mf-btns{display:flex;gap:10px;justify-content:center;flex-wrap:wrap}.mf-btn{display:inline-flex;align-items:center;gap:8px;text-decoration:none;font-weight:800;font-size:15px;padding:14px 22px;border-radius:12px}.mf-gold{background:linear-gradient(135deg,var(--gd),var(--gdd));color:var(--nv)}.mf-ghost{background:rgba(255,255,255,.12);color:#fff;border:1.5px solid rgba(255,255,255,.25)}'
-  +'.mf-offer{max-width:360px;margin:20px auto 0;text-align:left;border-top:1px solid rgba(255,255,255,.15);padding-top:18px}.mf-offer-h{color:#fff;font-weight:800;font-size:15px;margin-bottom:12px;text-align:center}.mf-oi{width:100%;border:0;border-radius:10px;padding:12px;font-size:15px;margin-bottom:9px;background:rgba(255,255,255,.15);color:#fff;font-family:inherit}.mf-oi::placeholder{color:#b7c4d1}'
-  +'.mf-jv{display:block;text-decoration:none;background:#fff;border:2px dashed var(--gd);border-radius:16px;padding:20px;text-align:center;margin-bottom:26px}.mf-jv:hover{background:#fffaf0}.mf-jv .t{font-weight:800;color:var(--nv);font-size:16px}.mf-jv .s{color:var(--gdd);font-weight:700;font-size:13px;margin-top:4px}'
-  +'.mf-foot{background:var(--nv);color:#aebccb;font-size:12.5px}.mf-foot .wrap{padding:28px 20px 34px;text-align:center}.mf-fsoc{justify-content:center;margin-bottom:16px}.mf-fsoc a{width:38px;height:38px;border-radius:10px;background:rgba(255,255,255,.1);display:flex;align-items:center;justify-content:center;color:#fff}.mf-fbrand{color:#fff;font-weight:800;letter-spacing:1px;margin-bottom:4px}.mf-faddr{margin-bottom:14px;line-height:1.7}.mf-legal{border-top:1px solid rgba(255,255,255,.12);padding-top:14px;font-size:11.5px;line-height:1.7;color:#8ea0b2;max-width:640px;margin:6px auto 0}.mf-legal .warn{color:#e7bd73}'
-  +'@media(max-width:560px){.mf-hero h1{font-size:23px}.mf-hero-wrap{flex-direction:column-reverse;align-items:stretch}.mf-hero-photo{width:100%;flex:none}.mf-stats{grid-template-columns:repeat(2,1fr)}.mf-pb .amt{font-size:22px}}'
-  +'</style>'
-  +'<div class="mf">'
-  +'<header class="mf-head"><div class="wrap"><div class="mf-logo">'+logo+'</div>'+social('mf-soc')+'</div></header>'
-  +'<section class="mf-hero"><div class="wrap mf-hero-wrap">'
-    +'<div class="mf-hero-text"><h1>'+esc(p.address||'Off-market property')+'</h1>'
-    +(mfHas(p.description)?'<div class="desc mf-rt">'+mfSanitize(p.description)+'</div>':'')+'</div>'
-    +(p.headerPhoto?'<div class="mf-hero-photo"><img src="'+esc(p.headerPhoto)+'" alt="" loading="lazy"></div>':'')
-  +'</div></section>'
-  +'<div class="mf-body"><div class="wrap">'+statHTML+gal+priceHTML+compsHTML+notesHTML
-    +'<div class="mf-cta"><h3>Interested in this deal?</h3><p>Showings are by appointment only. Call or text Micky at '+esc(DISPO_CTA_PHONE||'')+(DISPO_CTA_EMAIL?', or email us':'')+' &mdash; serious cash buyers only.</p>'
-      +(ctaBtns?'<div class="mf-btns">'+ctaBtns+'</div>':'')
-      +(DISPO_CTA_EMAIL?'<div class="mf-offer">'
-        +'<div class="mf-offer-h">&#9993;&#65039; Submit an offer</div>'
-        +'<input class="mf-oi mf-oname" placeholder="Your name">'
-        +'<input class="mf-oi mf-ooffer" placeholder="Your offer ($)">'
-        +'<input class="mf-oi mf-ocontact" placeholder="Phone or email">'
-        +'<button type="button" class="mf-btn mf-gold" style="width:100%;justify-content:center;border:0;cursor:pointer" data-addr="'+esc(p.address||'')+'" data-email="'+esc(DISPO_CTA_EMAIL)+'" onclick="mfSubmitOffer(this)">Submit Offer</button>'
-        +'<div class="mf-othanks" style="display:none;color:#eaf1f7;font-size:13px;margin-top:10px;line-height:1.5"></div>'
-      +'</div>':'')+'</div>'
-    +'<a class="mf-jv" href="'+esc(jv)+'" target="_blank"><div class="t">Are you an Agent or Wholesaler?</div><div class="s">Click here to learn about our Joint Venture Program &rarr;</div></a>'
-  +'</div></div>'
-  +'<footer class="mf-foot"><div class="wrap">'+social('mf-fsoc')
-    +'<div class="mf-fbrand" style="margin-bottom:14px">MESTATE</div>'
-    +'<div class="mf-legal">&copy; 2025 Mestate. All rights reserved.<br>All properties are sold as-is via assignment of contract. Buyers are responsible for conducting their own due diligence prior to purchase.<br><span class="warn">Unauthorized direct contact with any realtor, seller, or partner affiliated with Mestate during an active contract period is strictly prohibited and will result in legal action.</span></div>'
-  +'</div></footer></div>';
-}
-function renderSharedPropertyView(p){ document.getElementById('app').innerHTML = dispoFlyerHTML(p); }
+function renderSharedPropertyView(p){ document.getElementById('app').innerHTML = DealTemplate.page(p).replace(/^[\s\S]*?<body[^>]*>|<\/body>[\s\S]*$/g,''); }
 
 async function bootApp(){
   var params = new URLSearchParams(window.location.search);
