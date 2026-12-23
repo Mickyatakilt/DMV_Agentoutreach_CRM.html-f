@@ -25,7 +25,9 @@
   function money(v){ var n=num(v); if(n) return '$'+n.toLocaleString('en-US'); return String(v||'').trim(); }
   function spread(p){ var a=num(p.price), b=num(p.arv); if(!a||!b||b<=a) return ''; var d=b-a; return d>=1000 ? '$'+Math.round(d/1000)+'K' : '$'+d; }
   // Rich text from the deal form: keep simple formatting tags only, no attributes.
-  function rich(h){ return esc(h).replace(/&lt;(\/?)(b|strong|i|em|u|ul|ol|li|p|br|div)(?:\s.*?)?\s*\/?&gt;/gi,'<$1$2>').replace(/&amp;(nbsp|amp|lt|gt|quot|#39);/g,'&$1;'); }
+  function tidy(h){ var blank='(?:\\s|&nbsp;|<br\\s*/?>|<(p|div)[^>]*>(?:\\s|&nbsp;|<br\\s*/?>)*</\\1>)+';
+    return String(h||'').replace(/\r/g,'').replace(/>\s*\n\s*</g,'><').replace(/\n{3,}/g,'\n\n').replace(new RegExp('^'+blank,'i'),'').replace(new RegExp('(?:\\s|&nbsp;|<br\\s*/?>)+$','i'),''); }
+  function rich(h){ h=tidy(h); return esc(h).replace(/&lt;(\/?)(b|strong|i|em|u|ul|ol|li|p|br|div)(?:\s.*?)?\s*\/?&gt;/gi,'<$1$2>').replace(/&amp;(nbsp|amp|lt|gt|quot|#39);/g,'&$1;'); }
   function hasText(h){ return !!String(h||'').replace(/<[^>]*>|&nbsp;/g,'').trim(); }
 
   // City + state only, never the street: used when "Address as buyers see it" is blank.
@@ -63,15 +65,21 @@
     else h+='<div style="height:30px;">&nbsp;</div>';
     h+='</td></tr>';
     var facts=[[p.beds,'BEDS'],[p.baths,'BATHS'],[p.sqft,'SQ FT'],[f.rehab,'REHAB'],[web?p.basement:'','BASEMENT']].filter(function(x){return String(x[0]||'').trim();});
-    if(facts.length) h+='<tr><td bgcolor="#f4f6f9" style="background:#f4f6f9;padding:22px 20px;'+F+'"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>'+facts.map(function(x){
-      return '<td width="'+Math.floor(100/facts.length)+'%" align="center" class="dt-fact" style="padding:4px;"><div style="background:#ffffff;border:1px solid #dde2ea;border-bottom:3px solid #3f6c9b;border-radius:8px;padding:14px 4px;"><div class="dt-fnum" style="'+G+'font-size:22px;color:#22345f;font-weight:bold;">'+esc(x[0])+'</div><div class="dt-flbl" style="font-size:10px;letter-spacing:2px;color:#d9693a;font-weight:bold;margin-top:3px;">'+x[1]+'</div></div></td>'; }).join('')+'</tr></table></td></tr>';
     var photo=url(p.headerPhoto);
-    if(f.highlights.length||photo){
-      var list=f.highlights.length ? heading('DEAL HIGHLIGHTS')+'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-top:12px;font-size:15px;line-height:1.45;color:#2d3748;">'+f.highlights.map(function(t){
-        return '<tr><td width="34" valign="top" style="padding:8px 0;"><div style="width:24px;height:24px;line-height:24px;border-radius:12px;background:#d9693a;color:#fff;text-align:center;font-size:13px;font-weight:bold;">&#10003;</div></td><td style="padding:8px 0;">'+esc(t)+'</td></tr>'; }).join('')+'</table>' : '';
-      var img=photo?'<img src="'+photo+'" alt="Front of '+esc(f.name)+'" width="170" style="display:block;width:170px;margin-left:auto;max-width:100%;height:auto;border:0;border-radius:6px;border-bottom:4px solid #d9693a;">':'';
-      h+=row(list&&img ? '<table class="dt-split" role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td valign="top">'+list+'</td><td width="188" valign="top" align="right" style="padding-left:18px;">'+img+'</td></tr></table>' : list || '<div align="right">'+img+'</div>');
-    }
+    // One layout, never a blank area: the fact boxes and the photo are the same height (232px). No facts = full-width photo.
+    var H=232, cols=facts.length<3?1:2, n=Math.ceil(facts.length/cols), tall=photo?Math.floor((H-8*(n-1))/n):72;
+    var box=function(x,span){ return '<td'+(span?' colspan="3"':'')+' class="dt-fact" height="'+tall+'" align="center" valign="middle" bgcolor="#ffffff" style="height:'+tall+'px;background:#ffffff;border:1px solid #dde2ea;border-bottom:3px solid #3f6c9b;border-radius:8px;"><div class="dt-fnum" style="'+G+'font-size:22px;color:#22345f;font-weight:bold;">'+esc(x[0])+'</div><div class="dt-flbl" style="font-size:10px;letter-spacing:2px;color:#d9693a;font-weight:bold;margin-top:3px;">'+x[1]+'</div></td>'; };
+    var img=function(w,ht){ return '<img src="'+photo+'" alt="Front of '+esc(f.name)+'" width="'+w+'" height="'+(ht-4)+'" style="display:block;width:100%;height:'+(ht-4)+'px;object-fit:cover;border:0;border-radius:6px;border-bottom:4px solid #d9693a;">'; };
+    var grid=function(per){ var out=[], gapW='<td width="8" style="width:8px;font-size:0;">&nbsp;</td>';
+      for(var i=0;i<facts.length;i+=per){ var group=facts.slice(i,i+per);
+        out.push('<tr>'+group.map(function(x){ return box(x, per===2 && group.length===1); }).join(gapW)+'</tr>'); }
+      return '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:separate;'+(per>2?'table-layout:fixed;':'')+'">'+out.join('<tr><td height="8" style="height:8px;line-height:8px;font-size:0;">&nbsp;</td></tr>')+'</table>'; };
+    var band=function(inner){ return '<tr><td class="dt-pad" bgcolor="#f4f6f9" style="background:#f4f6f9;padding:20px 28px;'+F+'">'+inner+'</td></tr>'; };
+    if(photo && facts.length) h+=band('<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="table-layout:fixed;"><tr><td valign="top">'+grid(cols)+'</td><td width="8" style="width:8px;font-size:0;">&nbsp;</td><td width="38%" valign="top">'+img(200,H+6)+'</td></tr></table>');
+    else if(facts.length) h+=band(grid(facts.length));
+    else if(photo) h+=band(img(544,240));
+    if(f.highlights.length) h+=row(heading('DEAL HIGHLIGHTS')+'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-top:12px;font-size:15px;line-height:1.45;color:#2d3748;">'+f.highlights.map(function(t){
+      return '<tr><td width="34" valign="top" style="padding:8px 0;"><div style="width:24px;height:24px;line-height:24px;border-radius:12px;background:#d9693a;color:#fff;text-align:center;font-size:13px;font-weight:bold;">&#10003;</div></td><td style="padding:8px 0;">'+esc(t)+'</td></tr>'; }).join('')+'</table>');
     return h;
   }
   function bigButton(href,label){ return '<tr><td align="center" style="padding:20px 32px 0;'+F+'"><a class="dt-btn" href="'+href+'" target="_blank" style="display:block;background:#22345f;border-bottom:4px solid #141f3a;border-radius:4px;color:#ffffff;font-size:18px;font-weight:900;text-decoration:none;padding:18px 10px;letter-spacing:1.5px;text-align:center;"><b>'+label+' &rarr;</b></a></td></tr>'; }
@@ -79,8 +87,8 @@
     if(!f.comps.length) return '';
     var rows='';
     for(var i=0;i<f.comps.length;i+=2){
-      rows+='<tr>'+[0,1].map(function(j){ var c=f.comps[i+j]; if(!c) return '<td width="50%">&nbsp;</td>';
-        return '<td width="50%" class="dt-comp" valign="top" style="padding:0 6px 12px;"><div style="background:#f4f6f9;border-top:4px solid #3f6c9b;border-radius:8px;padding:14px 16px;"><div style="font-size:10px;letter-spacing:2px;color:#d9693a;font-weight:bold;">SOLD</div><div class="dt-price" style="'+G+'font-size:25px;color:#22345f;font-weight:bold;margin-top:2px;">'+esc(money(c.price))+'</div><div style="font-size:13px;color:#5a6475;margin-top:3px;">'+esc(c.addr)+'</div><div style="margin-top:10px;"><span style="display:inline-block;background:#d9693a;color:#ffffff;font-size:13px;font-weight:bold;letter-spacing:2px;padding:6px 12px;border-radius:3px;">SOLD AS-IS</span></div></div></td>'; }).join('')+'</tr>';
+      rows+='<tr>'+[0,1].map(function(j){ var c=f.comps[i+j]; if(!c) return '';
+        return '<td '+(f.comps[i+(j?0:1)]?'width="50%"':'colspan="2"')+' class="dt-comp" valign="top" style="padding:0 6px 12px;"><div style="background:#f4f6f9;border-top:4px solid #3f6c9b;border-radius:8px;padding:14px 16px;"><div style="font-size:10px;letter-spacing:2px;color:#d9693a;font-weight:bold;">SOLD</div><div class="dt-price" style="'+G+'font-size:25px;color:#22345f;font-weight:bold;margin-top:2px;">'+esc(money(c.price))+'</div><div style="font-size:13px;color:#5a6475;margin-top:3px;">'+esc(c.addr)+'</div><div style="margin-top:10px;"><span style="display:inline-block;background:#d9693a;color:#ffffff;font-size:13px;font-weight:bold;letter-spacing:2px;padding:6px 12px;border-radius:3px;">SOLD AS-IS</span></div></div></td>'; }).join('')+'</tr>';
     }
     return row(heading('COMPARABLE SALES')+'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-top:14px;">'+rows+'</table>'+(f.compNote?'<div style="font-size:13px;color:#6b7482;margin-top:4px;font-style:italic;line-height:1.5;">'+esc(f.compNote)+'</div>':''));
   }
