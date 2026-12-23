@@ -13,7 +13,7 @@
     +'.dt-pad{padding-left:14px!important;padding-right:14px!important}'
     +'.dt-city{font-size:28px!important}'
     +'.dt-card{padding:12px 2px!important}.dt-lbl{font-size:9px!important;letter-spacing:0!important}.dt-val{font-size:16px!important;white-space:nowrap;word-break:normal}'
-    +'.dt-fact{padding:3px 2px!important}.dt-fnum{font-size:17px!important}.dt-flbl{font-size:9px!important;letter-spacing:0!important}'
+    +'.dt-fact{padding:3px 2px!important}.dt-fnum{font-size:16px!important;word-break:normal}.dt-flbl{font-size:8px!important;letter-spacing:0!important;word-break:normal}'
     +'.dt-split,.dt-split>tbody,.dt-split>tbody>tr,.dt-split>tbody>tr>td{display:block!important;width:100%!important;padding-left:0!important;text-align:left!important}'
     +'.dt-split img{width:100%!important;margin-top:12px}'
     +'.dt-comp{padding-left:3px!important;padding-right:3px!important}.dt-comp>div{padding:10px 8px!important}.dt-price{font-size:19px!important}'
@@ -26,7 +26,7 @@
   function spread(p){ var a=num(p.price), b=num(p.arv); if(!a||!b||b<=a) return ''; var d=b-a; return d>=1000 ? '$'+Math.round(d/1000)+'K' : '$'+d; }
   // Rich text from the deal form: keep simple formatting tags only, no attributes.
   function tidy(h){ var blank='(?:\\s|&nbsp;|<br\\s*/?>|<(p|div)[^>]*>(?:\\s|&nbsp;|<br\\s*/?>)*</\\1>)+';
-    return String(h||'').replace(/\r/g,'').replace(/>\s*\n\s*</g,'><').replace(/\n{3,}/g,'\n\n').replace(new RegExp('^'+blank,'i'),'').replace(new RegExp('(?:\\s|&nbsp;|<br\\s*/?>)+$','i'),''); }
+    return String(h||'').replace(/\r/g,'').replace(/>\s*\n\s*</g,'><').replace(/(<(p|div)[^>]*>(\s|&nbsp;|<br\s*\/?>)*<\/\2>\s*)+/gi,'<br>').replace(/(<br\s*\/?>(\s|&nbsp;)*){2,}/gi,'<br><br>').replace(/\n([ \t\u00a0]|&nbsp;)*(\n([ \t\u00a0]|&nbsp;)*)+/g,'\n\n').replace(new RegExp('^'+blank,'i'),'').replace(new RegExp('(?:\\s|&nbsp;|<br\\s*/?>)+$','i'),''); }
   function rich(h){ h=tidy(h); return esc(h).replace(/&lt;(\/?)(b|strong|i|em|u|ul|ol|li|p|br|div)(?:\s.*?)?\s*\/?&gt;/gi,'<$1$2>').replace(/&amp;(nbsp|amp|lt|gt|quot|#39);/g,'&$1;'); }
   function hasText(h){ return !!String(h||'').replace(/<[^>]*>|&nbsp;/g,'').trim(); }
 
@@ -67,17 +67,17 @@
     var facts=[[p.beds,'BEDS'],[p.baths,'BATHS'],[p.sqft,'SQ FT'],[f.rehab,'REHAB'],[web?p.basement:'','BASEMENT']].filter(function(x){return String(x[0]||'').trim();});
     var photo=url(p.headerPhoto);
     // One layout, never a blank area: the fact boxes and the photo are the same height (232px). No facts = full-width photo.
-    var H=232, cols=facts.length<3?1:2, n=Math.ceil(facts.length/cols), tall=photo?Math.floor((H-8*(n-1))/n):72;
-    var box=function(x,span){ return '<td'+(span?' colspan="3"':'')+' class="dt-fact" height="'+tall+'" align="center" valign="middle" bgcolor="#ffffff" style="height:'+tall+'px;background:#ffffff;border:1px solid #dde2ea;border-bottom:3px solid #3f6c9b;border-radius:8px;"><div class="dt-fnum" style="'+G+'font-size:22px;color:#22345f;font-weight:bold;">'+esc(x[0])+'</div><div class="dt-flbl" style="font-size:10px;letter-spacing:2px;color:#d9693a;font-weight:bold;margin-top:3px;">'+x[1]+'</div></td>'; };
-    var img=function(w,ht){ return '<img src="'+photo+'" alt="Front of '+esc(f.name)+'" width="'+w+'" height="'+(ht-4)+'" style="display:block;width:100%;height:'+(ht-4)+'px;object-fit:cover;border:0;border-radius:6px;border-bottom:4px solid #d9693a;">'; };
+    var H=176, cols=facts.length<3?1:2, n=Math.ceil(facts.length/cols), tall=photo?Math.floor((H-8*(n-1))/n):72;
+    var box=function(x,span){ return '<td'+(span?' colspan="3"':'')+' class="dt-fact" height="'+tall+'" align="center" valign="middle" bgcolor="#ffffff" style="height:'+tall+'px;background:#ffffff;border:1px solid #dde2ea;border-bottom:3px solid #3f6c9b;border-radius:8px;"><div class="dt-fnum" style="'+G+'font-size:'+(photo&&cols===1?34:22)+'px;color:#22345f;font-weight:bold;">'+esc(x[0])+'</div><div class="dt-flbl" style="font-size:10px;letter-spacing:2px;color:#d9693a;font-weight:bold;margin-top:3px;">'+x[1]+'</div></td>'; };
+    var shot=function(w,extra){ return '<td '+extra+' valign="top" background="'+photo+'" bgcolor="#f4f6f9" style="background:url(\''+photo+'\') center center / cover no-repeat;border-bottom:4px solid #d9693a;border-radius:6px;"><!--[if mso]><img src="'+photo+'" width="'+w+'" alt="" style="display:block;width:'+w+'px;border:0;"><![endif]--><div role="img" aria-label="Front of '+esc(f.name)+'" style="font-size:0;line-height:0;">&nbsp;</div></td>'; };
     var grid=function(per){ var out=[], gapW='<td width="8" style="width:8px;font-size:0;">&nbsp;</td>';
       for(var i=0;i<facts.length;i+=per){ var group=facts.slice(i,i+per);
         out.push('<tr>'+group.map(function(x){ return box(x, per===2 && group.length===1); }).join(gapW)+'</tr>'); }
       return '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:separate;'+(per>2?'table-layout:fixed;':'')+'">'+out.join('<tr><td height="8" style="height:8px;line-height:8px;font-size:0;">&nbsp;</td></tr>')+'</table>'; };
     var band=function(inner){ return '<tr><td class="dt-pad" bgcolor="#f4f6f9" style="background:#f4f6f9;padding:20px 28px;'+F+'">'+inner+'</td></tr>'; };
-    if(photo && facts.length) h+=band('<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="table-layout:fixed;"><tr><td valign="top">'+grid(cols)+'</td><td width="8" style="width:8px;font-size:0;">&nbsp;</td><td width="38%" valign="top">'+img(200,H+6)+'</td></tr></table>');
+    if(photo && facts.length) h+=band('<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="table-layout:fixed;"><tr><td valign="top">'+grid(cols)+'</td><td width="8" style="width:8px;font-size:0;">&nbsp;</td>'+shot(200,'width="36%"')+'</tr></table>');
     else if(facts.length) h+=band(grid(facts.length));
-    else if(photo) h+=band(img(544,240));
+    else if(photo) h+=band('<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>'+shot(544,'height="220"')+'</tr></table>');
     if(f.highlights.length) h+=row(heading('DEAL HIGHLIGHTS')+'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-top:12px;font-size:15px;line-height:1.45;color:#2d3748;">'+f.highlights.map(function(t){
       return '<tr><td width="34" valign="top" style="padding:8px 0;"><div style="width:24px;height:24px;line-height:24px;border-radius:12px;background:#d9693a;color:#fff;text-align:center;font-size:13px;font-weight:bold;">&#10003;</div></td><td style="padding:8px 0;">'+esc(t)+'</td></tr>'; }).join('')+'</table>');
     return h;
@@ -100,7 +100,7 @@
 
   function preheader(p){ var f=fields(p); var bits=[f.price&&'asking '+f.price, f.arv&&'ARV '+f.arv, f.spread&&f.spread+' potential spread'].filter(Boolean).join(', '); return 'Off-market: '+[bits,f.name].filter(Boolean).join('. ')+'.'; }
 
-  function gap(f,p,more){ return (more||f.highlights.length||url(p.headerPhoto)) ? '<tr><td height="28">&nbsp;</td></tr>' : ''; }
+  function gap(f,p,more){ return (more||f.highlights.length) ? '<tr><td height="28">&nbsp;</td></tr>' : ''; }
   function email(p, link){
     var f=fields(p), pics=url(p.photosLink)||url(link), offer=url(link)?url(link)+'#offer':'mailto:'+MAIL+'?subject='+encodeURIComponent('Offer on '+f.name);
     var head=top(p,f), b=head+(pics?bigButton(pics,'CLICK HERE FOR MORE PICTURES'):'')+compsBlock(f);
@@ -122,7 +122,7 @@
     b+=compsBlock(f);
     if(hasText(p.comps)) b+=row((f.comps.length?'':heading('COMPARABLE SALES'))+'<div style="margin-top:12px;white-space:pre-line;">'+rich(p.comps)+'</div>','font-size:15px;line-height:1.5;color:#2d3748;');
     var shots=(p.compsPhotos||[]).map(url).filter(Boolean);
-    if(shots.length) b+=row(shots.map(function(u){ return '<a href="'+u+'" target="_blank"><img src="'+u+'" alt="Comp, tap to open full size" loading="lazy" style="max-width:100%;border-radius:6px;margin-bottom:8px;"></a>'; }).join(''));
+    if(shots.length) b+=row(shots.map(function(u){ return '<a href="'+u+'" target="_blank"><img src="'+u+'" alt="Comp, tap to open full size" loading="lazy" style="display:block;width:100%;height:auto;border-radius:6px;margin-bottom:8px;"></a>'; }).join(''));
     if(hasText(p.notes)) b+=row(heading('DEAL NOTES')+'<div style="margin-top:12px;white-space:pre-line;">'+rich(p.notes)+'</div>','font-size:15px;line-height:1.5;color:#2d3748;');
     var btn='display:inline-block;margin:4px;padding:14px 22px;border-radius:6px;font-weight:bold;text-decoration:none;color:#ffffff;';
     var input='width:100%;box-sizing:border-box;margin-bottom:10px;padding:14px;font-size:16px;border-radius:8px;border:1px solid #d5dbe6;background:#f4f6f9;color:#1f2937;';
