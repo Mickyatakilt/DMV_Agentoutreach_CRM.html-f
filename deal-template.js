@@ -69,8 +69,8 @@
     if(f.highlights.length||photo){
       var list=f.highlights.length ? heading('DEAL HIGHLIGHTS')+'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-top:12px;font-size:15px;line-height:1.45;color:#2d3748;">'+f.highlights.map(function(t){
         return '<tr><td width="34" valign="top" style="padding:8px 0;"><div style="width:24px;height:24px;line-height:24px;border-radius:12px;background:#d9693a;color:#fff;text-align:center;font-size:13px;font-weight:bold;">&#10003;</div></td><td style="padding:8px 0;">'+esc(t)+'</td></tr>'; }).join('')+'</table>' : '';
-      var img=photo?'<img src="'+photo+'" alt="Front of '+esc(f.name)+'" width="'+(list?170:536)+'" style="display:block;width:'+(list?'170px':'100%')+';max-width:100%;height:auto;border:0;border-radius:6px;border-bottom:4px solid #d9693a;">':'';
-      h+=row(list&&img ? '<table class="dt-split" role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td valign="top">'+list+'</td><td width="188" valign="top" align="right" style="padding-left:18px;">'+img+'</td></tr></table>' : list+img);
+      var img=photo?'<img src="'+photo+'" alt="Front of '+esc(f.name)+'" width="170" style="display:block;width:170px;margin-left:auto;max-width:100%;height:auto;border:0;border-radius:6px;border-bottom:4px solid #d9693a;">':'';
+      h+=row(list&&img ? '<table class="dt-split" role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td valign="top">'+list+'</td><td width="188" valign="top" align="right" style="padding-left:18px;">'+img+'</td></tr></table>' : list || '<div align="right">'+img+'</div>');
     }
     return h;
   }
