@@ -43,7 +43,7 @@ Deno.serve(async (req: Request) => {
       if (m && !new RegExp('(^|[^0-9])' + m[1] + '(?![0-9])').test(pub)) {
         const re = new RegExp('\\b' + m[1] + '(-?[A-Za-z])?(\\s|&nbsp;)+(?=' + m[2] + ')', 'gi');
         for (const k of ['description', 'comps', 'notes']) if (p[k]) p[k] = String(p[k]).replace(re, '');
-        for (const k of ['highlights', 'headline', 'subject', 'compNote', 'cityState']) if (p.email_fields?.[k]) p.email_fields[k] = String(p.email_fields[k]).replace(re, '');
+        for (const k of ['highlights', 'headline', 'subject', 'preview', 'compNote', 'cityState']) if (p.email_fields?.[k]) p.email_fields[k] = String(p.email_fields[k]).replace(re, '');
       }
       // Blank box = no street at all, only "City, ST".
       const parts = String(p.address || '').split(',').map((s) => s.trim().replace(/\s*\d{5}(-\d{4})?$/, '').trim()).filter(Boolean);

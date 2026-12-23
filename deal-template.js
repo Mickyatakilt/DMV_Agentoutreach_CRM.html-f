@@ -107,10 +107,15 @@
     b+=gap(f,p,b!==head)+'<tr><td align="center" bgcolor="#22345f" style="background:#22345f;padding:36px 24px 32px;'+F+'">'
       +'<div style="color:#ffffff;'+G+'font-size:24px;">Interested in this deal?</div>'
       +'<div style="color:#c8d2e2;font-size:14px;margin:8px 0 22px;">'+(f.price?'Asking '+esc(f.price)+'. ':'')+'Serious buyers only.</div>'
-      +'<a href="'+offer+'" target="_blank" style="display:inline-block;background:#d9693a;color:#ffffff;font-size:18px;font-weight:bold;text-decoration:none;padding:18px 42px;border-radius:4px;">Submit an Offer &rarr;</a>'
+      // Email apps block typing, so this is the form drawn in place: every box opens the real one on the buyer page.
+      +'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:360px;margin:0 auto;background:#ffffff;border-radius:12px;border-top:5px solid #d9693a;"><tr><td style="padding:20px 18px;text-align:left;">'
+      +'<div style="color:#22345f;font-weight:bold;font-size:17px;text-align:center;margin-bottom:14px;">Submit an offer</div>'
+      +['Your name','Your offer ($)','Phone','Email','Note (optional)'].map(function(t){ return '<a href="'+offer+'" target="_blank" style="display:block;margin-bottom:10px;padding:14px;font-size:16px;border-radius:8px;border:1px solid #d5dbe6;background:#f4f6f9;color:#6b7482;text-decoration:none;">'+t+'</a>'; }).join('')
+      +'<a href="'+offer+'" target="_blank" style="display:block;background:#d9693a;color:#ffffff;font-size:17px;font-weight:bold;text-align:center;text-decoration:none;padding:15px;border-radius:8px;">Submit Offer &rarr;</a>'
+      +'<div style="color:#6b7482;font-size:12px;text-align:center;margin-top:10px;">Tap any box to fill in your offer.</div></td></tr></table>'
       +'<div style="color:#c8d2e2;font-size:14px;margin-top:18px;">Call or text <a href="tel:'+TEL+'" style="color:#ffffff;">'+PHONE+'</a></div><div style="color:#a7b4ca;font-size:12px;margin-top:10px;">Photos and property access available on request.</div></td></tr>'
       +FOOTER;
-    return shell(f.name, b, preheader(p));
+    return shell(f.name, b, String((p.email||{}).preview||'').trim() || preheader(p));
   }
 
   function pageBody(p){

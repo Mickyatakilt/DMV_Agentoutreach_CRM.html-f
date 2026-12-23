@@ -874,7 +874,7 @@
 <div id="ask-root"></div>
 <div id="toast" class="toast"></div>
 
-<script src="deal-template.js?v=6"></script>
+<script src="deal-template.js?v=7"></script>
 <script>
 const SHEET_ID = "1x7Vh___fW_rLXhXWPTE8-jBkXb7nDlPycm4_JYB5MsY";
 const SHEET_URL = `https://docs.google.com/spreadsheets/d/${SHEET_ID}/edit`;
@@ -4973,7 +4973,7 @@ function dispoSlugToken(address){
 function dispoReadForm(){
   if(document.getElementById('dp-em-publicAddress')){
     var em=Object.assign({},dispoDraft.email);
-    ['publicAddress','cityState','headline','rehab','highlights','compNote','subject'].forEach(function(k){ var el=document.getElementById('dp-em-'+k); if(el) em[k]=el.value.trim(); });
+    ['publicAddress','cityState','headline','rehab','highlights','compNote','subject','preview'].forEach(function(k){ var el=document.getElementById('dp-em-'+k); if(el) em[k]=el.value.trim(); });
     em.comps=[0,1,2,3].map(function(i){ return {addr:document.getElementById('dp-cmpa'+i).value.trim(), price:document.getElementById('dp-cmpp'+i).value.trim()}; }).filter(function(c){ return c.addr||c.price; });
     dispoDraft.email=em;
   }
@@ -5534,7 +5534,7 @@ function dispoEmailFieldsHTML(d){
   var h='<div class="form-field full" style="border-top:2px solid var(--border);margin-top:8px;padding-top:14px"><label class="form-label">&#9993;&#65039; Buyer email <span style="font-weight:400;color:var(--text3)">(price, ARV, beds, photos come from the fields above)</span></label></div>'
     + f('publicAddress','Address as buyers see it','e.g. 21xxx Saratoga Dr, Lexington Park, MD 20653',true)
     + f('headline','Headline','Light Rehab Investment Opportunity') + f('rehab','Rehab level','Light')
-    + f('cityState','Big title (blank = city, state)','') + f('subject','Email subject (blank = automatic)','')
+    + f('cityState','Big title (blank = city, state)','')
     + '<div class="form-field full"><label class="form-label">Deal highlights <span style="font-weight:400;color:var(--text3)">(one per line, blank = none)</span></label><textarea id="dp-em-highlights" class="form-input" rows="3">'+esc(em.highlights||'')+'</textarea></div>'
     + '<div class="form-field full"><label class="form-label">Comps in the email <span style="font-weight:400;color:var(--text3)">(address + sold price)</span></label>';
   for(var i=0;i<4;i++){ var c=comps[i]||{}; h+='<div style="display:flex;gap:6px;margin-bottom:6px"><input id="dp-cmpa'+i+'" class="form-input" style="flex:2" placeholder="Comp '+(i+1)+' address" value="'+esc(c.addr||'')+'"><input id="dp-cmpp'+i+'" class="form-input" style="flex:1" placeholder="Sold price" value="'+esc(c.price||'')+'"></div>'; }
@@ -5542,7 +5542,12 @@ function dispoEmailFieldsHTML(d){
 }
 function dispoSendHTML(){
   if(!isOwner()) return '';
-  return '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px">'
+  var em=dispoDraft.email||{};
+  var box=function(k,label,ph){ return '<label class="form-label" style="margin-top:10px">'+label+'</label><input id="dp-em-'+k+'" class="form-input" maxlength="200" placeholder="'+ph+'" value="'+esc(em[k]||'')+'">'; };
+  return '<div style="border-top:2px solid var(--border);margin-top:14px;padding-top:4px">'
+    + box('subject','Email subject','Blank = automatic, like: Off-Market Deal Washington, DC')
+    + box('preview','Preview text <span style="font-weight:400;color:var(--text3)">(the grey line after the subject in the inbox)</span>','Blank = automatic: asking price, ARV and city')
+    + '</div><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px">'
     +'<input id="dp-testto" class="form-input" style="max-width:260px" type="email" value="'+esc((authSession&&authSession.user&&authSession.user.email)||'')+'">'
     +'<button class="btn btn-secondary btn-sm" id="dp-testbtn" onclick="dispoEmailTest()">1. Send Test to me</button>'
     +'<button class="btn btn-primary btn-sm" id="dp-sendbtn" onclick="dispoEmailSend()">2. Send to DMV buyers</button></div>';
