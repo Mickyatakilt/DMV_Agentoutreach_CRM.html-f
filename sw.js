@@ -2,10 +2,10 @@
    DATA SAFETY: Supabase (and any API) calls are NEVER cached — always live network.
    Only the static app shell (HTML + icons + manifest) is cached, cache-first.
    Bump VERSION on every deploy to bust the old shell cache. */
-const VERSION = 'mestate-crm-v153';
+const VERSION = 'mestate-crm-v154';
 const SHELL = [
   './DMV_Agent_Outreach_CRM.html',
-  './deal-template.js?v=2',
+  './deal-template.js?v=3',
   './manifest.webmanifest',
   './icon-192.png',
   './icon-512.png',

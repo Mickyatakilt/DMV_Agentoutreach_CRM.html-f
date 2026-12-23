@@ -874,7 +874,7 @@
 <div id="ask-root"></div>
 <div id="toast" class="toast"></div>
 
-<script src="deal-template.js?v=2"></script>
+<script src="deal-template.js?v=3"></script>
 <script>
 const SHEET_ID = "1x7Vh___fW_rLXhXWPTE8-jBkXb7nDlPycm4_JYB5MsY";
 const SHEET_URL = `https://docs.google.com/spreadsheets/d/${SHEET_ID}/edit`;
@@ -5533,7 +5533,7 @@ function dispoEmailFieldsHTML(d){
     + f('publicAddress','Address as buyers see it','e.g. 21xxx Saratoga Dr, Lexington Park, MD 20653',true)
     + f('headline','Headline','Light Rehab Investment Opportunity') + f('rehab','Rehab level','Light')
     + f('cityState','Big title (blank = city, state)','') + f('subject','Email subject (blank = automatic)','')
-    + '<div class="form-field full"><label class="form-label">Deal highlights <span style="font-weight:400;color:var(--text3)">(one per line, blank = automatic)</span></label><textarea id="dp-em-highlights" class="form-input" rows="3">'+esc(em.highlights||'')+'</textarea></div>'
+    + '<div class="form-field full"><label class="form-label">Deal highlights <span style="font-weight:400;color:var(--text3)">(one per line, blank = none)</span></label><textarea id="dp-em-highlights" class="form-input" rows="3">'+esc(em.highlights||'')+'</textarea></div>'
     + '<div class="form-field full"><label class="form-label">Comps in the email <span style="font-weight:400;color:var(--text3)">(address + sold price)</span></label>';
   for(var i=0;i<4;i++){ var c=comps[i]||{}; h+='<div style="display:flex;gap:6px;margin-bottom:6px"><input id="dp-cmpa'+i+'" class="form-input" style="flex:2" placeholder="Comp '+(i+1)+' address" value="'+esc(c.addr||'')+'"><input id="dp-cmpp'+i+'" class="form-input" style="flex:1" placeholder="Sold price" value="'+esc(c.price||'')+'"></div>'; }
   return h+'</div>'+f('compNote','Note under comps','',true);
@@ -5555,7 +5555,6 @@ async function dispoEmailCall(body){
 // Saves first so the email, the buyer page and the link all match what is on screen.
 async function dispoEmailPayload(){
   if(!(await dispoSaveDeal()) || !dispoDraft.id) return null;
-  if(!(dispoDraft.email||{}).publicAddress){ showToast('Fill "Address as buyers see it" first','error'); return null; }
   var p=crmPropById(dispoDraft.id)||dispoDraft;
   var num=dispoHouseNo(p.address), em=p.email||{};
   if(num && !dispoShows(em.publicAddress,num)){

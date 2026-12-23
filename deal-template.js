@@ -28,15 +28,19 @@
   function rich(h){ return esc(h).replace(/&lt;(\/?)(b|strong|i|em|u|ul|ol|li|p|br|div)(?:\s.*?)?\s*\/?&gt;/gi,'<$1$2>').replace(/&amp;(nbsp|amp|lt|gt|quot|#39);/g,'&$1;'); }
   function hasText(h){ return !!String(h||'').replace(/<[^>]*>|&nbsp;/g,'').trim(); }
 
+  // City + state only, never the street: used when "Address as buyers see it" is blank.
+  function cityOf(a){
+    var parts=String(a||'').split(',').map(function(s){return s.trim().replace(/\s*\d{5}(-\d{4})?$/,'');}).filter(Boolean);
+    if(parts.length<2) return '';
+    return parts.filter(function(x){return !/^\d/.test(x);}).slice(-2).join(', ');
+  }
   function fields(p){
-    var e=p.email||{}, addr=String(e.publicAddress||p.address||'').trim(), parts=addr.split(',').map(function(s){return s.trim();}).filter(Boolean);
-    var city=String(e.cityState||'').trim();
-    if(!city && parts.length>1) city=parts[parts.length-2]+', '+parts[parts.length-1].replace(/\s*\d{5}(-\d{4})?$/,'');
+    var e=p.email||{}, addr=String(e.publicAddress||'').trim(), parts=addr.split(',').map(function(s){return s.trim();}).filter(Boolean);
+    var city=String(e.cityState||'').trim() || cityOf(addr||p.address) || (parts[0]||'');
     var comps=(e.comps||[]).filter(function(c){ return c && (c.addr||c.price); });
     var hl=String(e.highlights||'').split('\n').map(function(s){return s.trim();}).filter(Boolean);
-    if(!hl.length){ if(spread(p)) hl.push(spread(p)+' potential gross spread'); if(comps.length) hl.push('Strong nearby comparable sales'); }
-    return { addr:addr, short:parts[0]||'this property', city:(city||parts[0]||'Off-market property').toUpperCase(),
-      headline:String(e.headline||'Investment Opportunity').trim(), rehab:String(e.rehab||'').trim(), comps:comps, compNote:String(e.compNote||'').trim(),
+    return { addr:addr, name:addr||city||'this property', city:city.toUpperCase(),
+      headline:String(e.headline||'').trim(), rehab:String(e.rehab||'').trim(), comps:comps, compNote:String(e.compNote||'').trim(),
       highlights:hl, price:money(p.price), arv:money(p.arv), spread:spread(p) };
   }
   function subject(p){ var f=fields(p), e=p.email||{}; return String(e.subject||'').trim() || ((f.rehab?f.rehab+' Rehab ':'Off-Market Deal ')+f.city.replace(/\w\S*/g,function(w){ return w.length===3&&w.slice(-1)===','?w:w.charAt(0)+w.slice(1).toLowerCase(); }).replace(/\b(Md|Va|Dc)\b/g,function(s){return s.toUpperCase();})); }
@@ -49,9 +53,9 @@
       +'<tr><td align="center" bgcolor="#ffffff" style="background:#ffffff;padding:26px 20px 18px;"><img src="'+LOGO+'" alt="Mestate - Let\'s Build Together" width="240" style="display:block;width:240px;max-width:70%;height:auto;border:0;"></td></tr>'
       +'<tr><td align="center" bgcolor="#22345f" style="background:#22345f;padding:34px 28px 0;'+F+'">'
       +'<div style="display:inline-block;background:#d9693a;color:#ffffff;font-size:11px;letter-spacing:3px;font-weight:bold;padding:8px 18px;border-radius:3px;">OFF-MARKET DEAL</div>'
-      +'<div class="dt-city" style="color:#ffffff;'+G+'font-size:36px;line-height:1.15;margin-top:18px;">'+esc(f.city)+'</div>'
-      +'<div style="color:#c8d2e2;font-size:14px;letter-spacing:2px;text-transform:uppercase;margin-top:10px;">'+esc(f.headline)+'</div>'
-      +'<div style="color:#ffffff;font-size:16px;margin-top:12px;font-weight:bold;"><span style="color:#ffffff;text-decoration:none;">'+esc(f.addr)+'</span></div>';
+      +(f.city?'<div class="dt-city" style="color:#ffffff;'+G+'font-size:36px;line-height:1.15;margin-top:18px;">'+esc(f.city)+'</div>':'')
+      +(f.headline?'<div style="color:#c8d2e2;font-size:14px;letter-spacing:2px;text-transform:uppercase;margin-top:10px;">'+esc(f.headline)+'</div>':'')
+      +(f.addr?'<div style="color:#ffffff;font-size:16px;margin-top:12px;font-weight:bold;"><span style="color:#ffffff;text-decoration:none;">'+esc(f.addr)+'</span></div>':'');
     var cards=[]; if(f.price) cards.push(['ASKING',f.price,'#22345f']); if(f.arv) cards.push(['PROJECTED ARV',f.arv,'#3f6c9b']); if(f.spread) cards.push(['GROSS SPREAD',f.spread,'#d9693a']);
     if(cards.length) h+='<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-top:26px;"><tr>'+cards.map(function(c,i){
       return '<td width="'+Math.floor(100/cards.length)+'%" align="center" class="dt-card" bgcolor="#ffffff" style="background:#ffffff;'+(i?'border-left:1px solid #dde2ea;':'')+'padding:18px 4px;"><div class="dt-lbl" style="font-size:10px;letter-spacing:2px;color:#6b7482;font-weight:bold;">'+c[0]+'</div><div class="dt-val" style="'+G+'font-size:25px;color:'+c[2]+';font-weight:bold;margin-top:5px;">'+esc(c[1])+'</div></td>'; }).join('')+'</tr></table>';
@@ -64,7 +68,7 @@
     if(f.highlights.length||photo){
       var list=f.highlights.length ? heading('DEAL HIGHLIGHTS')+'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-top:12px;font-size:15px;line-height:1.45;color:#2d3748;">'+f.highlights.map(function(t){
         return '<tr><td width="34" valign="top" style="padding:8px 0;"><div style="width:24px;height:24px;line-height:24px;border-radius:12px;background:#d9693a;color:#fff;text-align:center;font-size:13px;font-weight:bold;">&#10003;</div></td><td style="padding:8px 0;">'+esc(t)+'</td></tr>'; }).join('')+'</table>' : '';
-      var img=photo?'<img src="'+photo+'" alt="Front of '+esc(f.addr)+'" width="'+(list?170:536)+'" style="display:block;width:'+(list?'170px':'100%')+';max-width:100%;height:auto;border:0;border-radius:6px;border-bottom:4px solid #d9693a;">':'';
+      var img=photo?'<img src="'+photo+'" alt="Front of '+esc(f.name)+'" width="'+(list?170:536)+'" style="display:block;width:'+(list?'170px':'100%')+';max-width:100%;height:auto;border:0;border-radius:6px;border-bottom:4px solid #d9693a;">':'';
       h+=row(list&&img ? '<table class="dt-split" role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td valign="top">'+list+'</td><td width="188" valign="top" align="right" style="padding-left:18px;">'+img+'</td></tr></table>' : list+img);
     }
     return h;
@@ -85,22 +89,23 @@
   }
   function inner(body){ return '<table class="dt-wrap" role="presentation" width="100%" cellpadding="0" cellspacing="0" bgcolor="#eef0f4"><tr><td class="dt-outer" align="center" style="padding:26px 12px;"><table role="presentation" width="600" cellpadding="0" cellspacing="0" bgcolor="#ffffff" style="max-width:600px;width:100%;background:#ffffff;border-radius:6px;overflow:hidden;">'+body+'<tr><td height="28">&nbsp;</td></tr></table></td></tr></table>'; }
 
-  function preheader(p){ var f=fields(p); return 'Off-market: '+[f.price&&'asking '+f.price, f.arv&&'ARV '+f.arv, f.spread&&f.spread+' potential spread'].filter(Boolean).join(', ')+'. '+f.addr+'.'; }
+  function preheader(p){ var f=fields(p); return 'Off-market: '+[f.price&&'asking '+f.price, f.arv&&'ARV '+f.arv, f.spread&&f.spread+' potential spread'].filter(Boolean).join(', ')+'. '+f.name+'.'; }
 
+  function gap(f,p,more){ return (more||f.highlights.length||url(p.headerPhoto)) ? '<tr><td height="28">&nbsp;</td></tr>' : ''; }
   function email(p, link){
-    var f=fields(p), pics=url(p.photosLink)||url(link), offer=url(link)?url(link)+'#offer':'mailto:'+MAIL+'?subject='+encodeURIComponent('Offer on '+f.addr);
-    var b=top(p,f)+(pics?bigButton(pics,'CLICK HERE FOR MORE PICTURES'):'')+compsBlock(f)
-      +'<tr><td height="28">&nbsp;</td></tr><tr><td align="center" bgcolor="#22345f" style="background:#22345f;padding:36px 24px 32px;'+F+'">'
+    var f=fields(p), pics=url(p.photosLink)||url(link), offer=url(link)?url(link)+'#offer':'mailto:'+MAIL+'?subject='+encodeURIComponent('Offer on '+f.name);
+    var head=top(p,f), b=head+(pics?bigButton(pics,'CLICK HERE FOR MORE PICTURES'):'')+compsBlock(f);
+    b+=gap(f,p,b!==head)+'<tr><td align="center" bgcolor="#22345f" style="background:#22345f;padding:36px 24px 32px;'+F+'">'
       +'<div style="color:#ffffff;'+G+'font-size:24px;">Interested in this deal?</div>'
       +'<div style="color:#c8d2e2;font-size:14px;margin:8px 0 22px;">'+(f.price?'Asking '+esc(f.price)+'. ':'')+'Serious buyers only.</div>'
       +'<a href="'+offer+'" target="_blank" style="display:inline-block;background:#d9693a;color:#ffffff;font-size:18px;font-weight:bold;text-decoration:none;padding:18px 42px;border-radius:4px;">Submit an Offer &rarr;</a>'
       +'<div style="color:#c8d2e2;font-size:14px;margin-top:18px;">Call or text <a href="tel:'+TEL+'" style="color:#ffffff;">'+PHONE+'</a></div><div style="color:#a7b4ca;font-size:12px;margin-top:10px;">Photos and property access available on request.</div></td></tr>'
       +FOOTER;
-    return shell(f.addr, b, preheader(p));
+    return shell(f.name, b, preheader(p));
   }
 
   function pageBody(p){
-    var f=fields(p), b=top(p,f,true);
+    var f=fields(p), b=top(p,f,true), head=b;
     var photos=(p.photos||[]).map(url).filter(Boolean), folder=url(p.photosLink);
     if(hasText(p.description)) b+=row(rich(p.description),'white-space:pre-line;font-size:15px;line-height:1.5;color:#2d3748;');
     if(photos.length) b+=row(heading('PHOTOS')+'<div style="margin-top:14px;display:flex;flex-wrap:wrap;gap:8px;">'+photos.map(function(u){ return '<a href="'+u+'" target="_blank" style="flex:1 1 160px;"><img src="'+u+'" alt="" loading="lazy" style="width:100%;height:130px;object-fit:cover;border-radius:6px;display:block;"></a>'; }).join('')+'</div>');
@@ -111,25 +116,25 @@
     if(shots.length) b+=row(shots.map(function(u){ return '<a href="'+u+'" target="_blank"><img src="'+u+'" alt="Comp, tap to open full size" loading="lazy" style="max-width:100%;border-radius:6px;margin-bottom:8px;"></a>'; }).join(''));
     if(hasText(p.notes)) b+=row(heading('DEAL NOTES')+'<div style="margin-top:12px;white-space:pre-line;">'+rich(p.notes)+'</div>','font-size:15px;line-height:1.5;color:#2d3748;');
     var btn='display:inline-block;margin:4px;padding:14px 22px;border-radius:6px;font-weight:bold;text-decoration:none;color:#ffffff;';
-    var input='width:100%;box-sizing:border-box;margin-bottom:10px;padding:14px;font-size:16px;border-radius:8px;border:1px solid #4a5c86;background:#31446f;color:#ffffff;';
-    b+='<tr><td height="28">&nbsp;</td></tr><tr><td id="offer" align="center" bgcolor="#22345f" style="background:#22345f;padding:36px 24px 32px;'+F+'">'
-      +'<div style="color:#ffffff;'+G+'font-size:24px;">Interested in this deal?</div>'
-      +'<div style="color:#c8d2e2;font-size:14px;line-height:1.5;margin:8px 0 18px;">Showings are by appointment only. Call or text Micky at '+PHONE+'. Serious cash buyers only.</div>'
-      +'<a href="tel:'+TEL+'" style="'+btn+'background:#d9693a;">&#128222; Call</a><a href="sms:'+TEL+'" style="'+btn+'background:#3f6c9b;">&#128172; Text Micky</a><a href="mailto:'+MAIL+'?subject='+encodeURIComponent('Question about '+f.addr)+'" style="'+btn+'background:#3f6c9b;">&#9993;&#65039; Email</a>'
-      +'<form class="dt-offer" style="max-width:360px;margin:22px auto 0;border-top:1px solid #4a5c86;padding-top:18px;text-align:left;">'
-      +'<div style="color:#ffffff;font-weight:bold;font-size:17px;text-align:center;margin-bottom:14px;">Submit an offer</div>'
+    var input='width:100%;box-sizing:border-box;margin-bottom:10px;padding:14px;font-size:16px;border-radius:8px;border:1px solid #c3cad8;background:#ffffff;color:#1f2937;';
+    b+=gap(f,p,b!==head)+'<tr><td id="offer" align="center" bgcolor="#f4f6f9" style="background:#f4f6f9;border-top:4px solid #d9693a;padding:36px 24px 32px;'+F+'">'
+      +'<div style="color:#22345f;'+G+'font-size:24px;">Interested in this deal?</div>'
+      +'<div style="color:#4a5260;font-size:14px;line-height:1.5;margin:8px 0 18px;">Showings are by appointment only. Call or text Micky at '+PHONE+'. Serious cash buyers only.</div>'
+      +'<a href="tel:'+TEL+'" style="'+btn+'background:#d9693a;">&#128222; Call</a><a href="sms:'+TEL+'" style="'+btn+'background:#3f6c9b;">&#128172; Text Micky</a><a href="mailto:'+MAIL+'?subject='+encodeURIComponent('Question about '+f.name)+'" style="'+btn+'background:#3f6c9b;">&#9993;&#65039; Email</a>'
+      +'<form class="dt-offer" style="max-width:360px;margin:22px auto 0;border-top:1px solid #dde2ea;padding-top:18px;text-align:left;">'
+      +'<div style="color:#22345f;font-weight:bold;font-size:17px;text-align:center;margin-bottom:14px;">Submit an offer</div>'
       +'<input name="name" required maxlength="80" placeholder="Your name" style="'+input+'">'
       +'<input name="amount" required maxlength="20" inputmode="decimal" placeholder="Your offer ($)" style="'+input+'">'
       +'<input name="phone" maxlength="30" type="tel" placeholder="Phone" style="'+input+'">'
       +'<input name="email" maxlength="120" type="email" placeholder="Email" style="'+input+'">'
-      +'<input name="message" maxlength="600" placeholder="Note (optional): cash, closing date" style="'+input+'">'
+      +'<input name="message" maxlength="600" placeholder="Note (optional)" style="'+input+'">'
       +'<input name="website" tabindex="-1" autocomplete="off" style="position:absolute;left:-9999px;" aria-hidden="true">'
       +'<button type="submit" style="width:100%;padding:15px;font-size:17px;font-weight:bold;border:0;border-radius:8px;background:#d9693a;color:#ffffff;cursor:pointer;">Submit Offer</button>'
-      +'<div class="dt-msg" role="status" style="color:#ffffff;font-size:14px;margin-top:12px;text-align:center;line-height:1.5;"></div></form></td></tr>'
+      +'<div class="dt-msg" role="status" style="color:#22345f;font-size:14px;margin-top:12px;text-align:center;line-height:1.5;"></div></form></td></tr>'
       +FOOTER;
     return b;
   }
-  function page(p){ return shell(fields(p).addr, pageBody(p)); }
+  function page(p){ return shell(fields(p).name, pageBody(p)); }
 
   function wire(el, token){
     var form=el.querySelector('form.dt-offer'); if(!form) return;
@@ -152,7 +157,7 @@
     if(!token) return say('Deal not found. Ask us for a new link: '+PHONE);
     fetch(API+'get-property?token='+encodeURIComponent(token)).then(function(r){ return r.json(); }).then(function(j){
       if(!j.property) return say('This deal link is out of date. Text us: '+PHONE);
-      var p=fromRow(j.property); document.title=fields(p).addr;
+      var p=fromRow(j.property); document.title=fields(p).name;
       el.innerHTML=CSS+inner(pageBody(p)); wire(el, token);
       if(location.hash==='#offer'){ var o=el.querySelector('#offer'); if(o) o.scrollIntoView(); }
     }).catch(function(){ say('Could not load. Please try again.'); });

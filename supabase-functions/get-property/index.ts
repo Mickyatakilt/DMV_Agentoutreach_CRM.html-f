@@ -37,14 +37,16 @@ Deno.serve(async (req: Request) => {
     const p = rows[0];
     // Buyers only ever get the address as written for the email (the full one stays private).
     const pub = String(p.email_fields?.publicAddress || '');
-    if (pub) {
+    {
       // Also take the hidden house number out of any free text ("2404 Metts Dr" -> "Metts Dr").
       const m = String(p.address || '').match(/^\s*(\d+)[-A-Za-z0-9]*\s+([A-Za-z0-9]+)/);
       if (m && !new RegExp('(^|[^0-9])' + m[1] + '(?![0-9])').test(pub)) {
         const re = new RegExp('\\b' + m[1] + '(-?[A-Za-z])?(\\s|&nbsp;)+(?=' + m[2] + ')', 'gi');
         for (const k of ['description', 'comps', 'notes']) if (p[k]) p[k] = String(p[k]).replace(re, '');
       }
-      p.address = pub;
+      // Blank box = no street at all, only "City, ST".
+      const parts = String(p.address || '').split(',').map((s) => s.trim().replace(/\s*\d{5}(-\d{4})?$/, '')).filter(Boolean);
+      p.address = pub || (parts.length < 2 ? '' : parts.filter((s) => !/^\d/.test(s)).slice(-2).join(', '));
     }
     return json({ property: p }, 200);
   } catch (e) {
