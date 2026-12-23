@@ -874,7 +874,7 @@
 <div id="ask-root"></div>
 <div id="toast" class="toast"></div>
 
-<script src="deal-template.js?v=7"></script>
+<script src="deal-template.js?v=8"></script>
 <script>
 const SHEET_ID = "1x7Vh___fW_rLXhXWPTE8-jBkXb7nDlPycm4_JYB5MsY";
 const SHEET_URL = `https://docs.google.com/spreadsheets/d/${SHEET_ID}/edit`;
@@ -5027,7 +5027,7 @@ function dispoRenderHeaderStrip(){
 // Live preview of the current (unsaved) form as the branded buyer flyer, in a modal iframe.
 function dispoPreviewDraft(kind){
   dispoReadForm();
-  var doc = kind==='email' ? DealTemplate.email(dispoDraft, dispoDraft.id?propShareUrl(dispoDraft.id):'') : DealTemplate.page(dispoDraft);
+  var doc = kind==='email' ? DealTemplate.email(dispoDraft, dispoDraft.id?propShareUrl(dispoDraft.id):'').replace('{{email.unsubscribe_link}}','<u>Unsubscribe</u>') : DealTemplate.page(dispoDraft);
   var srcdoc=doc.replace(/&/g,'&amp;').replace(/"/g,'&quot;');
   document.getElementById('modal-container').innerHTML =
     '<div class="modal-overlay" onclick="if(event.target===this)closeModal()">'
@@ -5565,7 +5565,7 @@ async function dispoEmailPayload(){
   var p=crmPropById(dispoDraft.id)||dispoDraft;
   var num=dispoHouseNo(p.address), em=p.email||{};
   if(num && !dispoShows(em.publicAddress,num)){
-    var seen=[p.description,p.notes,p.comps,em.highlights,em.compNote,em.headline,em.cityState,em.subject];
+    var seen=[p.description,p.notes,p.comps,em.highlights,em.compNote,em.headline,em.cityState,em.subject,em.preview];
     if(seen.some(function(t){ return new RegExp('\\b'+num+'\\b').test(String(t||'')); })){ showToast('Your text still shows house number '+num+'. Remove it, then try again.','error'); return null; }
   }
   if(!p.shareToken){ showToast('This deal has no buyer link yet — press Refresh under Saved Deals','error'); return null; }
