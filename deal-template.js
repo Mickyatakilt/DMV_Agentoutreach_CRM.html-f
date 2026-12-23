@@ -29,10 +29,11 @@
   function hasText(h){ return !!String(h||'').replace(/<[^>]*>|&nbsp;/g,'').trim(); }
 
   // City + state only, never the street: used when "Address as buyers see it" is blank.
+  var STREET=/\S\s+(st|street|dr|drive|rd|road|ave|avenue|ln|lane|ct|court|blvd|way|pl|place|cir|circle|ter|terrace|hwy|pike|pkwy|trl|trail)\.?(\s+(n|s|e|w|ne|nw|se|sw))?$/i;
   function cityOf(a){
-    var parts=String(a||'').split(',').map(function(s){return s.trim().replace(/\s*\d{5}(-\d{4})?$/,'');}).filter(Boolean);
+    var parts=String(a||'').split(',').map(function(s){return s.trim().replace(/\s*\d{5}(-\d{4})?$/,'').trim();}).filter(Boolean);
     if(parts.length<2) return '';
-    return parts.filter(function(x){return !/^\d/.test(x);}).slice(-2).join(', ');
+    return parts.filter(function(x){return !/[\d#]/.test(x) && !STREET.test(x);}).slice(-2).join(', ');
   }
   function fields(p){
     var e=p.email||{}, addr=String(e.publicAddress||'').trim(), parts=addr.split(',').map(function(s){return s.trim();}).filter(Boolean);
@@ -89,7 +90,7 @@
   }
   function inner(body){ return '<table class="dt-wrap" role="presentation" width="100%" cellpadding="0" cellspacing="0" bgcolor="#eef0f4"><tr><td class="dt-outer" align="center" style="padding:26px 12px;"><table role="presentation" width="600" cellpadding="0" cellspacing="0" bgcolor="#ffffff" style="max-width:600px;width:100%;background:#ffffff;border-radius:6px;overflow:hidden;">'+body+'<tr><td height="28">&nbsp;</td></tr></table></td></tr></table>'; }
 
-  function preheader(p){ var f=fields(p); return 'Off-market: '+[f.price&&'asking '+f.price, f.arv&&'ARV '+f.arv, f.spread&&f.spread+' potential spread'].filter(Boolean).join(', ')+'. '+f.name+'.'; }
+  function preheader(p){ var f=fields(p); var bits=[f.price&&'asking '+f.price, f.arv&&'ARV '+f.arv, f.spread&&f.spread+' potential spread'].filter(Boolean).join(', '); return 'Off-market: '+[bits,f.name].filter(Boolean).join('. ')+'.'; }
 
   function gap(f,p,more){ return (more||f.highlights.length||url(p.headerPhoto)) ? '<tr><td height="28">&nbsp;</td></tr>' : ''; }
   function email(p, link){
@@ -116,12 +117,12 @@
     if(shots.length) b+=row(shots.map(function(u){ return '<a href="'+u+'" target="_blank"><img src="'+u+'" alt="Comp, tap to open full size" loading="lazy" style="max-width:100%;border-radius:6px;margin-bottom:8px;"></a>'; }).join(''));
     if(hasText(p.notes)) b+=row(heading('DEAL NOTES')+'<div style="margin-top:12px;white-space:pre-line;">'+rich(p.notes)+'</div>','font-size:15px;line-height:1.5;color:#2d3748;');
     var btn='display:inline-block;margin:4px;padding:14px 22px;border-radius:6px;font-weight:bold;text-decoration:none;color:#ffffff;';
-    var input='width:100%;box-sizing:border-box;margin-bottom:10px;padding:14px;font-size:16px;border-radius:8px;border:1px solid #c3cad8;background:#ffffff;color:#1f2937;';
-    b+=gap(f,p,b!==head)+'<tr><td id="offer" align="center" bgcolor="#f4f6f9" style="background:#f4f6f9;border-top:4px solid #d9693a;padding:36px 24px 32px;'+F+'">'
-      +'<div style="color:#22345f;'+G+'font-size:24px;">Interested in this deal?</div>'
-      +'<div style="color:#4a5260;font-size:14px;line-height:1.5;margin:8px 0 18px;">Showings are by appointment only. Call or text Micky at '+PHONE+'. Serious cash buyers only.</div>'
+    var input='width:100%;box-sizing:border-box;margin-bottom:10px;padding:14px;font-size:16px;border-radius:8px;border:1px solid #d5dbe6;background:#f4f6f9;color:#1f2937;';
+    b+=gap(f,p,b!==head)+'<tr><td id="offer" align="center" bgcolor="#22345f" style="background:#22345f;padding:36px 24px 32px;'+F+'">'
+      +'<div style="color:#ffffff;'+G+'font-size:24px;">Interested in this deal?</div>'
+      +'<div style="color:#c8d2e2;font-size:14px;line-height:1.5;margin:8px 0 18px;">Showings are by appointment only. Call or text Micky at '+PHONE+'. Serious cash buyers only.</div>'
       +'<a href="tel:'+TEL+'" style="'+btn+'background:#d9693a;">&#128222; Call</a><a href="sms:'+TEL+'" style="'+btn+'background:#3f6c9b;">&#128172; Text Micky</a><a href="mailto:'+MAIL+'?subject='+encodeURIComponent('Question about '+f.name)+'" style="'+btn+'background:#3f6c9b;">&#9993;&#65039; Email</a>'
-      +'<form class="dt-offer" style="max-width:360px;margin:22px auto 0;border-top:1px solid #dde2ea;padding-top:18px;text-align:left;">'
+      +'<form class="dt-offer" style="max-width:360px;margin:22px auto 0;background:#ffffff;border-radius:12px;border-top:5px solid #d9693a;padding:20px 18px;text-align:left;">'
       +'<div style="color:#22345f;font-weight:bold;font-size:17px;text-align:center;margin-bottom:14px;">Submit an offer</div>'
       +'<input name="name" required maxlength="80" placeholder="Your name" style="'+input+'">'
       +'<input name="amount" required maxlength="20" inputmode="decimal" placeholder="Your offer ($)" style="'+input+'">'
@@ -162,5 +163,5 @@
       if(location.hash==='#offer'){ var o=el.querySelector('#offer'); if(o) o.scrollIntoView(); }
     }).catch(function(){ say('Could not load. Please try again.'); });
   }
-  window.DealTemplate={ email:email, page:page, subject:subject, mount:mount, wire:wire, fields:fields };
+  window.DealTemplate={ email:email, page:page, subject:subject, mount:mount, wire:wire, fields:fields, cityOf:cityOf };
 })();

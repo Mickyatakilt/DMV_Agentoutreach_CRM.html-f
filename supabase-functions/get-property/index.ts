@@ -43,10 +43,14 @@ Deno.serve(async (req: Request) => {
       if (m && !new RegExp('(^|[^0-9])' + m[1] + '(?![0-9])').test(pub)) {
         const re = new RegExp('\\b' + m[1] + '(-?[A-Za-z])?(\\s|&nbsp;)+(?=' + m[2] + ')', 'gi');
         for (const k of ['description', 'comps', 'notes']) if (p[k]) p[k] = String(p[k]).replace(re, '');
+        for (const k of ['highlights', 'headline', 'subject', 'compNote', 'cityState']) if (p.email_fields?.[k]) p.email_fields[k] = String(p.email_fields[k]).replace(re, '');
       }
       // Blank box = no street at all, only "City, ST".
-      const parts = String(p.address || '').split(',').map((s) => s.trim().replace(/\s*\d{5}(-\d{4})?$/, '')).filter(Boolean);
-      p.address = pub || (parts.length < 2 ? '' : parts.filter((s) => !/^\d/.test(s)).slice(-2).join(', '));
+      const parts = String(p.address || '').split(',').map((s) => s.trim().replace(/\s*\d{5}(-\d{4})?$/, '').trim()).filter(Boolean);
+      const street = /\S\s+(st|street|dr|drive|rd|road|ave|avenue|ln|lane|ct|court|blvd|way|pl|place|cir|circle|ter|terrace|hwy|pike|pkwy|trl|trail)\.?(\s+(n|s|e|w|ne|nw|se|sw))?$/i;
+      const city = parts.length < 2 ? '' : parts.filter((s) => !/[\d#]/.test(s) && !street.test(s)).slice(-2).join(', ');
+      p.address = pub || city;
+      if (!pub && city && !p.email_fields?.cityState) p.email_fields = { ...(p.email_fields || {}), cityState: city };
     }
     return json({ property: p }, 200);
   } catch (e) {

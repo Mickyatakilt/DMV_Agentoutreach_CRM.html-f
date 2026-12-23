@@ -5117,6 +5117,8 @@ async function dispoSaveDeal(){
   var num=dispoHouseNo(dispoDraft.address), pub=(dispoDraft.email||{}).publicAddress||'';
   var known=(crmPropById(dispoDraft.id)||dispoDraft).shareToken||'';
   if(num && pub && !dispoShows(pub,num) && !dispoDraft.email.linkToken && known.split('-').indexOf(num)>=0) dispoDraft.email.linkToken=dispoSlugToken(pub);
+  // Blank public address: the link must not spell out the street either.
+  if(!pub && dispoDraft.address){ dispoDraft.email=dispoDraft.email||{}; if(!dispoDraft.email.linkToken) dispoDraft.email.linkToken=dispoSlugToken(DealTemplate.cityOf(dispoDraft.address)); }
   try{
     if(dispoDraft.id){ await crmPropUpdate(dispoDraft); var idx=(crmProps||[]).findIndex(function(p){return +p.id===+dispoDraft.id;}); if(idx>=0) crmProps[idx]=JSON.parse(JSON.stringify(dispoDraft)); }
     else { var saved=await crmPropInsert(dispoDraft); if(saved){ dispoDraft.id=saved.id; dispoDraft.shareToken=saved.shareToken; (crmProps=crmProps||[]).unshift(saved); } }
@@ -5141,7 +5143,7 @@ function dispoShowLink(id){
     +'</div></div>';
 }
 function dispoMessageText(p){
-  var lines=[]; var shown=((p.email||{}).publicAddress||p.address||'').trim(); lines.push('🏠 New deal'+(shown?' — '+shown:''));
+  var lines=[]; var shown=((p.email||{}).publicAddress||DealTemplate.cityOf(p.address)).trim(); lines.push('🏠 New deal'+(shown?' — '+shown:''));
   var bits=[]; if(p.price) bits.push(p.price.trim()); var spec=[];
   if(p.beds) spec.push(p.beds.trim()+'bd'); if(p.baths) spec.push(p.baths.trim()+'ba'); if(p.sqft) spec.push(p.sqft.trim()+'sqft');
   if(spec.length) bits.push(spec.join('/')); if(bits.length) lines.push(bits.join(' · '));
