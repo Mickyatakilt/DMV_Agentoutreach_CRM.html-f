@@ -2819,6 +2819,7 @@ const SB_ITEMS = [
   {k:'outreach',  ic:'&#128227;', lb:'CRM Outreach',  sl:'Outreach',  soon:false},
   {k:'inbox',     ic:'&#9993;&#65039;', lb:'Inbox',   sl:'Inbox',     soon:false},
   {k:'slack',     ic:'&#128172;', lb:'Slack',   sl:'Slack',     soon:false},
+  {k:'fbmsg',     ic:'&#128216;', lb:'FB Messages', sl:'FB Msgs',  soon:false},
   {k:'lists',     ic:'&#128199;', lb:'List Tracking', sl:'Lists',     soon:false},
   {k:'probate',   ic:'&#9878;&#65039;', lb:'Probate', sl:'Probate',   soon:false},
   {k:'fb',        ic:'&#128241;', lb:'Facebook Scrape', sl:'FB Scrape', soon:false},
@@ -9869,7 +9870,9 @@ function fbrDraftHTML(r){
 async function fbrDraftSend(id){
   if(!fbrCanApprove()){ showToast('Only Mike can approve Facebook replies','error'); return; }
   var ta=document.getElementById('fbr-d-'+id); var txt=ta?ta.value.trim():''; if(!txt){ showToast('The reply is empty','error'); return; }
-  try{ await sbFetch('mp_reply_drafts?id=eq.'+id,'PATCH',{draft:txt,status:'approved',approved_by:(currentUser&&currentUser.name)||'CRM'}); showToast('Approved. Your Mac will send it within a minute or two.','success'); }
+  var lid=Object.keys(fbrDrafts).filter(function(k){ return fbrDrafts[k].id===id; })[0];
+  try{ if(lid && await fmWaiting(lid)){ showToast('A message is already waiting to be sent in this chat','error'); return; }
+    await sbFetch('mp_reply_drafts?id=eq.'+id,'PATCH',{draft:txt,status:'approved',approved_by:(currentUser&&currentUser.name)||'CRM'}); showToast('Approved. Your Mac will send it within a minute or two.','success'); }
   catch(e){ showToast('Could not approve: '+String(e).slice(0,120),'error'); }
   fbrLoad();
 }
@@ -9884,11 +9887,146 @@ async function fbrHandled(id){
 }
 async function fbrGo(id){
   fbrToggle(false);
-  fbTab='mp'; try{ localStorage.setItem('fbTab','mp'); }catch(e){}
-  if(activeSection!=='fb') setSection('fb');
-  if(mpListings===null||!(mpListings||[]).some(function(l){return l.id===id;})) await mpLoad();
-  mpFilter='contacted'; mpRefresh();
-  setTimeout(function(){ mpOpen(id); fbrItems=fbrItems.filter(function(x){return x.id!==id;}); fbrRender(); },60);
+  if(!sbSectionAllowed('fbmsg')){
+    fbTab='mp'; try{ localStorage.setItem('fbTab','mp'); }catch(e){}
+    if(activeSection!=='fb') setSection('fb');
+    if(mpListings===null||!(mpListings||[]).some(function(l){return l.id===id;})) await mpLoad();
+    mpFilter='contacted'; mpRefresh();
+    setTimeout(function(){ mpOpen(id); fbrItems=fbrItems.filter(function(x){return x.id!==id;}); fbrRender(); },60);
+    return;
+  }
+  fmSel=id; fmShown='';
+  if(activeSection!=='fbmsg') setSection('fbmsg'); else renderFbMsg();
+  fmLoad().then(function(){ fmOpen(id); });
+}
+// =================== FB Messages page: every Marketplace conversation, laid out like the Slack page ===================
+var fmRows=null, fmSel=0, fmQ='', fmErr='', fmPaused=false, fmTexts={}, fmShown='', fmTimer=null, fmBusy=false;
+async function fmLoad(){
+  try{
+    var msgs=await sbFetch('mp_messages?select=id,listing_id,direction,body,seen_at&order=id.desc&limit=1000')||[];
+    var sent=await sbFetch('mp_outbox?select=listing_id,body,sent_at&status=eq.sent&order=id.desc&limit=300')||[];
+    var by={}; msgs.reverse().forEach(function(m){ (by[m.listing_id]=by[m.listing_id]||[]).push(m); });
+    sent.forEach(function(o){ if(!by[o.listing_id]) by[o.listing_id]=[{id:0,listing_id:o.listing_id,direction:'out',body:o.body,seen_at:o.sent_at}]; });
+    var ids=Object.keys(by), rows=[];
+    if(ids.length){
+      var inList='in.('+ids.map(encodeURIComponent).join(',')+')';
+      var ls=await sbFetch('mp_listings?select=*&listing_id='+inList)||[];
+      var ds=await sbFetch('mp_reply_drafts?select=*&listing_id='+inList+'&status=in.(draft,handoff,approved,sending,error)&order=id.desc&limit=500')||[];
+      var draft={}, waiting={}; ds.forEach(function(d){ if(!draft[d.listing_id]) draft[d.listing_id]=d; if((d.status==='approved'||d.status==='sending')&&!waiting[d.listing_id]) waiting[d.listing_id]=d; });
+      ls.forEach(function(l){
+        var m=by[l.listing_id], last=m[m.length-1];
+        // A deleted chat stays gone unless the seller writes again.
+        if(l.chat_hidden_at && !m.some(function(x){ return x.direction==='in' && new Date(x.seen_at)>new Date(l.chat_hidden_at); })) return;
+        rows.push({l:l,msgs:m,last:last,draft:waiting[l.listing_id]||draft[l.listing_id]||null});
+      });
+      rows.sort(function(a,b){ return new Date(b.last.seen_at||0)-new Date(a.last.seen_at||0); });
+    }
+    var st=await sbFetch('mp_settings?select=paused,reply_mode&id=eq.1'); fmPaused=!!(st&&st[0]&&(st[0].paused||st[0].reply_mode==='off'));
+    fmRows=rows; fmErr='';
+  }catch(e){ fmErr=String((e&&e.message)||e).slice(0,200); if(fmRows===null) fmRows=[]; }
+}
+function fmName(r){ return r.l.seller_name||r.l.title||'Seller'; }
+function fmWhen(t){ return t?fmtSmsTime(new Date(t).toISOString()):''; }
+function fmBubble(r,m){
+  var isIn=m.direction!=='out';
+  return '<div class="cv-b '+(isIn?'cv-in':'cv-out')+'"><div class="cv-m"><span class="cv-tag '+(isIn?'cv-tag-in':'cv-tag-out')+'">'+(isIn?'SELLER':'SENT')+'</span>'+esc(isIn?fmName(r):'Us')+' &middot; '+esc(fmWhen(m.seen_at))+'</div>'+esc(m.body)+'</div>';
+}
+// What the bot is doing with this chat, shown under the last message.
+function fmStatus(r){
+  var d=r.draft; if(!d) return '';
+  var box='border-radius:10px;padding:8px 11px;font-size:13px;';
+  if(d.status==='handoff'){
+    if(r.last.direction==='out') return '';
+    return '<div style="'+box+'background:#fef3c7;border:1px solid #fcd34d;color:#92400e"><b>&#129302; Bot says: you answer this one.</b><br>'+esc((d.note||'').replace(/^HANDOFF:\s*/i,''))+'</div>';
+  }
+  if(d.status==='approved') return '<div style="'+box+'background:#dcfce7;border:1px solid #86efac;color:#166534">&#9203; Waiting to be sent'+(fmPaused?' (messages are paused now, it goes out after the pause)':' from your Mac')+':<br><i>'+esc(d.draft||'')+'</i>'+(fbrCanApprove()?'<br><button class="btn btn-secondary btn-sm" style="margin-top:6px" onclick="fmCancel('+d.id+')">Cancel</button>':'')+'</div>';
+  if(d.status==='sending') return '<div style="'+box+'background:#dcfce7;border:1px solid #86efac;color:#166534">&#9203; Sending now:<br><i>'+esc(d.draft||'')+'</i></div>';
+  if(d.status==='error' && r.last.direction==='out' && new Date(r.last.seen_at)>new Date(d.created_at)) return '';
+  if(d.status==='error') return '<div style="'+box+'background:#fee2e2;border:1px solid #fca5a5;color:#991b1b"><b>Last reply failed:</b> '+esc(d.error||'')+'</div>';
+  return '<div style="'+box+'background:#eff6ff;border:1px solid #93c5fd"><b>&#129302; Bot draft (not sent):</b><br><i>'+esc(d.draft||'')+'</i>'+(fbrCanApprove()?'<br><button class="btn btn-secondary btn-sm" style="margin-top:6px" onclick="fmUseDraft()">Use this text</button>':'')+'</div>';
+}
+function renderFbMsg(){
+  var host=document.getElementById('section-main'); if(!host) return;
+  if(!fmTimer) fmTimer=setInterval(async function(){
+    if(activeSection!=='fbmsg'||fmBusy) return;
+    var a=document.activeElement; if(a&&(a.id==='fm-text'||a.id==='fm-q')) return;
+    await fmLoad(); if(activeSection==='fbmsg') renderFbMsg();
+  },20000);
+  var head='<div class="lt-head"><div><h2>&#128216; FB Messages</h2><p style="margin:2px 0 0;color:var(--text3);font-size:13px">Every Facebook Marketplace conversation.</p></div></div>';
+  if(fmRows===null){ host.innerHTML='<div class="lt-wrap">'+head+'<div style="padding:40px;text-align:center;color:var(--text4);font-size:13px">Loading&hellip;</div></div>'; fmLoad().then(function(){ if(activeSection==='fbmsg') renderFbMsg(); }); return; }
+  var q=fmQ.trim().toLowerCase();
+  var shown=fmRows.filter(function(r){ return !q || (fmName(r)+' '+(r.l.title||'')+' '+(r.l.location||'')+' '+r.msgs.map(function(m){return m.body;}).join(' ')).toLowerCase().indexOf(q)>=0; });
+  var sel=fmRows.filter(function(r){ return r.l.id===fmSel; })[0];
+  var list=shown.length?shown.map(function(r){
+    var ini=fmName(r).replace(/[^A-Za-z0-9 ]/g,'').trim().split(/\s+/).slice(0,2).map(function(w){return w.charAt(0).toUpperCase();}).join('')||'#';
+    var need=r.draft&&r.draft.status==='handoff'&&r.last.direction!=='out';
+    return '<div class="ib-it'+(r.l.reply_unread?' unr':'')+(r.l.id===fmSel?' sel':'')+'" onclick="fmOpen('+r.l.id+')"><div class="ib-av">'+esc(ini)+'</div><div style="min-width:0;flex:1"><div class="ib-n"><span>'+esc(fmName(r))+(r.l.reply_unread?'<span class="ib-dot">new</span>':'')+'</span><span class="ib-t">'+esc(fmWhen(r.last.seen_at))+'</span></div>'
+      +'<div class="ib-p">'+(need?'<b style="color:#b45309">Needs you</b> &middot; ':'')+esc(r.l.price_text||'')+' &middot; '+esc(r.l.title||'')+'</div><div class="ib-p">'+esc((r.last.direction==='out'?'Us: ':'')+String(r.last.body||'').replace(/\s+/g,' ').slice(0,80))+'</div></div></div>';
+  }).join(''):'<div class="ib-empty">No conversations.</div>';
+  var thread='<div class="ib-empty">Pick a conversation on the left.</div>';
+  if(sel){
+    var l=sel.l, busy=sel.draft&&(sel.draft.status==='approved'||sel.draft.status==='sending');
+    var cmp;
+    if(!fbrCanApprove()) cmp='<div class="ib-cmp" style="font-size:12.5px;color:var(--text3)">Only Mike can reply or delete from here.</div>';
+    else if(!l.thread_url) cmp='<div class="ib-cmp" style="font-size:12.5px;color:var(--text3)">The chat link is not known yet, so replying from here is not possible. Use the Facebook post button.</div>';
+    else cmp='<div class="ib-cmp"><textarea id="fm-text" class="form-input" placeholder="Write a message to '+esc(fmName(sel))+'. It is sent from Biruk\'s Facebook." oninput="fmTexts['+l.id+']=this.value">'+esc(fmTexts[l.id]||'')+'</textarea><div style="display:flex;gap:8px;align-items:center"><button id="fm-send" class="btn btn-primary btn-sm" onclick="fmSend()"'+(busy?' disabled':'')+'>&#128172; Send</button><span style="font-size:12px;color:var(--text3)">'+(busy?'One message is already waiting.':'Your Mac sends it (8am-9pm New York).')+'</span></div></div>';
+    thread='<div class="ib-hd"><div style="min-width:0"><b>'+esc(fmName(sel))+'</b><div style="font-size:12px;color:var(--text3)">'+esc([l.price_text,l.title,l.location].filter(Boolean).join(' · '))+'</div></div><span style="flex:1"></span>'
+      +fbLinkBtn(l.url,'Marketplace post')+fbLinkBtn(l.thread_url,'Facebook chat')
+      +(fbrCanApprove()?'<button class="btn btn-secondary btn-sm" style="color:#dc2626" onclick="fmDelete()">&#128465; Delete</button>':'')
+      +'<button class="btn btn-secondary btn-sm ib-back" onclick="fmBack()">&larr; Back</button></div>'
+      +'<div class="ib-msgs" id="fm-msgs">'+sel.msgs.map(function(m){ return fmBubble(sel,m); }).join('')+fmStatus(sel)+'</div>'+cmp;
+  }
+  var old=document.getElementById('fm-msgs'), keep=old?old.scrollTop:null, ol=host.querySelector('.ib-list'), lk=ol?ol.scrollTop:0;
+  host.innerHTML='<div class="lt-wrap">'+head
+    +(fmPaused?'<div style="background:#fef3c7;border:1px solid #fcd34d;color:#92400e;border-radius:10px;padding:8px 14px;margin:8px 0;font-size:13px">Facebook messages are paused right now. Nothing sends until the pause ends.</div>':'')
+    +(fmErr?'<div style="color:#dc2626;font-weight:700;font-size:13px;margin:6px 0">Could not refresh: '+esc(fmErr)+'</div>':'')
+    +'<div class="ib-wrap'+(sel?' ib-open':'')+'"><div class="ib-ls"><div class="ib-tools"><input class="form-input" id="fm-q" placeholder="Search conversations" value="'+esc(fmQ)+'" oninput="fmSetQ(this.value)"></div><div class="ib-list">'+list+'</div></div><div class="ib-th">'+thread+'</div></div></div>';
+  var nl=host.querySelector('.ib-list'); if(nl) nl.scrollTop=lk;
+  var m=document.getElementById('fm-msgs');
+  if(m){ var key=fmSel+':'+sel.msgs.length+':'+(sel.draft?sel.draft.id+sel.draft.status:''); m.scrollTop=(key===fmShown&&keep!==null)?keep:m.scrollHeight; fmShown=key; }
+}
+function fmSetQ(v){ fmQ=v; renderFbMsg(); var q=document.getElementById('fm-q'); if(q){ q.focus(); q.setSelectionRange(v.length,v.length); } }
+function fmSelRow(){ return (fmRows||[]).filter(function(r){ return r.l.id===fmSel; })[0]; }
+function fmBack(){ fmSel=0; renderFbMsg(); }
+function fmOpen(id){
+  fmSel=id; fmShown=''; renderFbMsg();
+  var r=fmSelRow(); if(!r||!r.l.reply_unread) return;
+  r.l.reply_unread=false; renderFbMsg();
+  sbFetch('mp_listings?id=eq.'+id,'PATCH',{reply_unread:false}).then(function(){ (mpListings||[]).forEach(function(l){ if(l.id===id) l.reply_unread=false; }); fbrLoad(); }).catch(function(){ showToast('Could not mark as read','error'); });
+}
+function fmUseDraft(){
+  var r=fmSelRow(), t=document.getElementById('fm-text'); if(!r||!t||!r.draft) return;
+  t.value=r.draft.draft||''; fmTexts[fmSel]=t.value; t.focus();
+}
+async function fmWaiting(listingId){
+  var w=await sbFetch('mp_reply_drafts?select=id&listing_id=eq.'+encodeURIComponent(listingId)+'&status=in.(approved,sending)&limit=1');
+  return !!(w&&w.length);
+}
+async function fmSend(){
+  var r=fmSelRow(); if(!r||fmBusy||!fbrCanApprove()) return;
+  var txt=String(fmTexts[fmSel]||'').trim(); if(!txt){ showToast('Write a message first','error'); return; }
+  fmBusy=true; var b=document.getElementById('fm-send'); if(b){ b.disabled=true; b.textContent='Saving\u2026'; }
+  try{
+    if(await fmWaiting(r.l.listing_id)){ showToast('A message is already waiting to be sent in this chat','error'); await fmLoad(); fmBusy=false; if(activeSection==='fbmsg') renderFbMsg(); return; }
+    await sbFetch('mp_reply_drafts','POST',[{listing_id:r.l.listing_id,draft:txt,in_message:'',status:'approved',engine:'crm',note:'typed in CRM',approved_by:(currentUser&&currentUser.name)||'Mike',last_in_id:Date.now()}]);
+    delete fmTexts[fmSel]; showToast(fmPaused?'Saved. It sends after the pause ends.':'Saved. Your Mac will send it shortly.','success');
+  }catch(e){ showToast('Not sent: '+String((e&&e.message)||e).slice(0,120),'error'); }
+  await fmLoad(); fmBusy=false; if(activeSection==='fbmsg') renderFbMsg(); fbrLoad();
+}
+async function fmCancel(did){
+  if(!fbrCanApprove()) return;
+  try{ await sbFetch('mp_reply_drafts?id=eq.'+did+'&status=eq.approved','PATCH',{status:'dismissed'}); }catch(e){ showToast('Could not cancel','error'); }
+  await fmLoad(); if(activeSection==='fbmsg') renderFbMsg(); fbrLoad();
+}
+async function fmDelete(){
+  var r=fmSelRow(); if(!r||!fbrCanApprove()) return;
+  if(!confirm('Delete the conversation with '+fmName(r)+' from the CRM?\n\nThe chat stays on Facebook. The bot stops answering it. If they write something new, it shows up here again.')) return;
+  try{
+    await sbFetch('mp_listings?id=eq.'+r.l.id,'PATCH',{chat_hidden_at:new Date().toISOString(),reply_unread:false});
+  }catch(e){ showToast('Could not delete: '+String((e&&e.message)||e).slice(0,120),'error'); return; }
+  try{ await sbFetch('mp_reply_drafts?listing_id=eq.'+encodeURIComponent(r.l.listing_id)+'&status=in.(draft,approved)','PATCH',{status:'dismissed'}); }
+  catch(e){ showToast('Deleted, but a waiting reply could not be cancelled. Check it.','error'); }
+  fmSel=0; await fmLoad(); if(activeSection==='fbmsg') renderFbMsg(); fbrLoad(); showToast('Conversation deleted','success');
 }
 // =================== Assistance (task reminders on every tab) ===================
 var asstView='all', asstNotifs=[], asstNotifDraft={}, asstTasks=[], asstLast=null, asstOpen=false, asstEditing=null, asstUndoT=null, asstDraft=null;
@@ -10375,6 +10513,7 @@ function render(){
   if(activeSection==='lists'){ renderLists(); return; }
   slMount();
   if(activeSection==='slack'){ renderSlack(); return; }
+  if(activeSection==='fbmsg'){ renderFbMsg(); return; }
   if(activeSection==='inbox'){ renderInbox(); return; }
   if(activeSection==='dispo'){ renderDispo(); return; }
   if(activeSection==='jv'){ renderJvAgreements(); return; }
