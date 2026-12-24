@@ -2214,7 +2214,7 @@ function toJVRow(l) {
 function fromJVRow(r) {
   return {
     id: r.id, name: r.name||'', phone: r.phone||'', score: r.score||'',
-    notes: r.notes||'', fbLink: r.fb_link||'', sourceGroup: r.source_group||'',
+    notes: r.notes||'', fbLink: r.fb_link||'', sourceGroup: r.source_group||'', followUpOwner: r.follow_up_owner||'',
     location: r.location||'', askingPrice: r.asking_price||'', arv: r.arv||'',
     contactEmail: r.contact_email||'',
     profitEst: r.profit_est||'', followUpDate: r.follow_up_date||'',
@@ -2238,6 +2238,7 @@ async function saveJVToSupabase(lead) {
   try {
     await ensureGhlContactId(lead);
     var r = await sbAuthedWrite(SUPABASE_URL + '/rest/v1/jv_leads', [toJVRow(lead)]);
+    if(r.ok && fmIsMpTask(lead)){ try{ var o=await sbFetch('jv_leads?select=follow_up_owner&id=eq.'+lead.id); if(o&&o[0]) lead.followUpOwner=o[0].follow_up_owner||''; }catch(e){} }
     return r.ok;
   } catch(e) { console.error('JV save error:', e); return false; }
   finally { pendingSaves--; window.__lastWriteAt=Date.now(); }
@@ -2528,7 +2529,7 @@ function normalizeAddr(a){return(a||'').toLowerCase().trim().replace(/  /g,' ').
 function findDup(addr,excludeId){const n=normalizeAddr(addr); if(!n) return null; return leads.find(l=>!l.deleted&&l.id!==excludeId&&normalizeAddr(l.address)===n)||null;}
 function getNextId(){return leads.length?Math.max(...leads.map(l=>l.id))+1:1;}
 function getFUCounts(){
-  const w=leads.filter(l=>!l.deleted&&!isD4DRow(l)&&!isFbLead(l)&&l.followUpDate&&!isBotFu(l)&&l.nationwide!=='Yes').concat(jvLeads.filter(l=>!l.deleted&&l.followUpDate));
+  const w=leads.filter(l=>!l.deleted&&!isD4DRow(l)&&!isFbLead(l)&&l.followUpDate&&!isBotFu(l)&&l.nationwide!=='Yes').concat(jvLeads.filter(l=>!l.deleted&&l.followUpDate&&!isZabFu(l)));
   return {overdue:w.filter(l=>getFUStatus(l.followUpDate)==='overdue').length,today:w.filter(l=>getFUStatus(l.followUpDate)==='today').length,soon:w.filter(l=>getFUStatus(l.followUpDate)==='soon').length,total:w.length};
 }
 function getNWFUCounts(){
@@ -2748,10 +2749,10 @@ function botHandoffOpen(leadId){ if(leadId) openDetail(leadId); }
 function botHandoffDone(id){ return hoHandled(id); }
 function fbLeadsList(){ return leads.filter(function(l){return !l.deleted&&isFbLead(l);}); }
 function fbFollowUpDashHTML(){
-  var all=fbLeadsList().filter(function(l){return l.followUpDate;}).sort(function(a,b){return a.followUpDate>b.followUpDate?1:-1;});
+  var all=fbLeadsList().filter(function(l){return l.followUpDate;}).concat((typeof jvLeads!=='undefined'?jvLeads:[]).filter(function(t){return !t.deleted&&isZabFu(t)&&t.followUpDate;})).sort(function(a,b){return a.followUpDate>b.followUpDate?1:-1;});
   function item(l){
     var d=daysDiff(l.followUpDate), lbl=d<0?Math.abs(d)+'d overdue':d===0?'Today':d===1?'Tomorrow':'In '+d+'d';
-    return '<div class="followup-item" onclick="openDetail('+l.id+')" style="cursor:pointer">'
+    return '<div class="followup-item" onclick="'+(isZabFu(l)?'openJVDetail':'openDetail')+'('+l.id+')" style="cursor:pointer">'
       +'<div style="display:flex;align-items:center;gap:6px;margin-bottom:3px"><div class="followup-item-addr" style="margin:0">'+esc(l.name||l.address||'&#8212;')+'</div>'+botIconHTML(l)
       +(l.assignedTo?'<span style="font-size:10px;font-weight:800;color:#6d28d9;background:#ede9fe;border:1px solid #c4b5fd;border-radius:10px;padding:1px 7px">&#128100; '+esc(l.assignedTo)+'</span>':'')+'</div>'
       +'<div class="followup-item-meta">'+(l.address?'<span>'+esc(l.address)+'</span>':'')+(l.phone?'<a href="#" data-phone="'+esc(l.phone.split('/')[0].trim())+'" data-cid="'+(l.ghlContactId||'')+'" onclick="openGHL(this.dataset.phone,this.dataset.cid,event);event.stopPropagation()" style="color:var(--accent);font-weight:600;text-decoration:none">'+esc(l.phone)+' &#8599;</a>':'')+'</div>'
@@ -8408,7 +8409,7 @@ function sbItems(){
     return SB_ITEMS;
   }
   var allowed = Array.isArray(authProfile.sections) ? authProfile.sections : SB_STAFF_DEFAULT;
-  return (authProfile.role==='recipient'?[]:[{k:'mywork',ic:'&#128202;',lb:'Dashboard',sl:'Dashboard',soon:false}]).concat(SB_ITEMS.filter(function(it){ return allowed.indexOf(it.k)>=0 || ((it.k==='inbox'||it.k==='slack') && authProfile.role!=='recipient'); }));
+  return (authProfile.role==='recipient'?[]:[{k:'mywork',ic:'&#128202;',lb:'Dashboard',sl:'Dashboard',soon:false}]).concat(SB_ITEMS.filter(function(it){ return allowed.indexOf(it.k)>=0 || ((it.k==='inbox'||it.k==='slack') && authProfile.role!=='recipient') || (it.k==='fbmsg' && fmIsZab()); }));
 }
 function sbSectionAllowed(k){ return sbItems().some(function(it){return it.k===k;}); }
 
@@ -8493,7 +8494,7 @@ function ltCatCount(cat){ return (crmLists||[]).filter(function(l){ return (l.ca
 function dashFollowups(){
   var items=[];
   (leads||[]).forEach(function(l){ if(!l.deleted && !isD4DRow(l) && l.followUpDate) items.push({kind:'lead',id:l.id,date:l.followUpDate,label:l.address||l.name||('Lead #'+l.id),sub:(l.nationwide==='Yes'?'Nationwide lead':'DMV lead')}); });
-  (jvLeads||[]).forEach(function(t){ if(!t.deleted && t.followUpDate) items.push({kind:'task',id:t.id,date:t.followUpDate,label:t.name||t.location||('Task #'+t.id),sub:'Task'}); });
+  (jvLeads||[]).forEach(function(t){ if(!t.deleted && t.followUpDate && !isZabFu(t)) items.push({kind:'task',id:t.id,date:t.followUpDate,label:t.name||t.location||('Task #'+t.id),sub:'Task'}); });
   (crmProbate||[]).forEach(function(p){ if(p.followUpDate) items.push({kind:'probate',id:p.id,date:p.followUpDate,label:p.decedentName||p.propertyAddress||('Probate #'+p.id),sub:'Probate'+(p.county?' · '+p.county:'')}); });
   (crmLists||[]).forEach(function(l){ if(l.dueDate) items.push({kind:'list',id:l.id,date:l.dueDate,label:l.name||('List #'+l.id),sub:'List re-outreach'}); });
   return items;
@@ -9800,7 +9801,7 @@ function fbLinkBtn(u,label){ return fbOk(u)?'<a href="'+esc(u)+'" target="_blank
 // A Marketplace handoff keeps the post address on its task, so the handoff card can open it too.
 function hoFbBtn(h){
   var t=(typeof jvLeads!=='undefined'?jvLeads:[]).find(function(x){ return String(x.id)===String(h.lead_id); });
-  return t?fbLinkBtn(t.fbLink,'Facebook post'):'';
+  return t?fbLinkBtn(t.fbLink,'Facebook post')+(fmIsMpTask(t)?fmFuButton(t):''):'';
 }
 function fbrMount(){
   if(authProfile && authProfile.role==='recipient') return;
@@ -9830,7 +9831,7 @@ function fbrAlert(fresh){
   if(!fbrTitleT){ var on=false; fbrTitleT=setInterval(function(){ on=!on; document.title=on?'\u{1F4AC} New Facebook reply!':fbrOrigTitle; if(!document.hidden && !fbrItems.length){ clearInterval(fbrTitleT); fbrTitleT=null; document.title=fbrOrigTitle; } },900); }
 }
 async function fbrLoad(){
-  try{ fbrItems=await sbFetch('mp_listings?select=id,listing_id,title,seller_name,price_text,last_reply,last_reply_at,url,thread_url&reply_unread=eq.true&order=last_reply_at.desc&limit=50')||[]; }catch(e){ return; }
+  try{ fbrItems=await sbFetch('mp_listings?select=id,listing_id,title,location,seller_name,price_text,last_reply,last_reply_at,url,thread_url&reply_unread=eq.true&order=last_reply_at.desc&limit=50')||[]; fbrItems=fbrItems.filter(fmSees); }catch(e){ return; }
   try{ var ds=await sbFetch('mp_reply_drafts?select=*&status=in.(draft,handoff,approved,sending,error)&order=id.desc&limit=200')||[]; fbrDrafts={}; ds.forEach(function(d){ if(!fbrDrafts[d.listing_id]) fbrDrafts[d.listing_id]=d; }); }catch(e){}
   var keys=fbrItems.map(function(r){ return r.id+'|'+r.last_reply_at; });
   if(fbrKnown!==null){ var fresh=fbrItems.filter(function(r,i){ return fbrKnown.indexOf(keys[i])<0; }); if(fresh.length) fbrAlert(fresh); }
@@ -9899,7 +9900,42 @@ async function fbrGo(id){
   if(activeSection!=='fbmsg') setSection('fbmsg'); else renderFbMsg();
   fmLoad().then(function(){ fmOpen(id); });
 }
+// =================== Handoff follow-up: empty until a person sets it ===================
+// Mike's date shows in DMV follow-ups. Zablon's date shows in the Facebook Scrape follow-ups.
+function isZabFu(t){ return !!t && t.followUpOwner==='Zablon'; }
+function fmIsMpTask(t){ return !!t && !t.deleted && t.sourceGroup==='Facebook Marketplace Handoff'; }
+function fmTask(l){ return (typeof jvLeads!=='undefined'?jvLeads:[]).filter(function(t){ return fmIsMpTask(t) && (t.fbLink===l.url || t.fbLink==='mp:'+l.listing_id); })[0]||null; }
+function fmFuButton(t){
+  if(!t) return '';
+  return '<button class="btn btn-secondary btn-sm" onclick="event.stopPropagation();fmFuOpen('+t.id+')">&#128197; '+(t.followUpDate?'Follow-up '+esc(t.followUpDate):'Set follow-up')+'</button>';
+}
+function fmDay(n){ var d=new Date(); d.setDate(d.getDate()+n); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
+function fmFuOpen(id){
+  var t=jvLeads.filter(function(x){ return String(x.id)===String(id); })[0]; if(!t) return;
+  var b=function(label,v){ return '<button class="btn btn-secondary btn-sm" onclick="fmFuSave('+t.id+',\''+v+'\')">'+label+'</button>'; };
+  document.getElementById('modal-container').innerHTML='<div class="modal-overlay" style="z-index:10000" onclick="if(event.target===this)closeModal()"><div class="modal" style="max-width:380px"><div class="modal-header"><div class="modal-title">&#128197; Follow-up: '+esc(t.name||'Seller')+'</div><button class="modal-close-btn" onclick="closeModal()">&#10005;</button></div><div class="modal-body">'
+    +'<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">'+b('Tomorrow',fmDay(1))+b('In 3 days',fmDay(3))+b('In 1 week',fmDay(7))+'</div>'
+    +'<div style="display:flex;gap:8px"><input type="date" id="fm-fu-date" class="form-input" value="'+esc(t.followUpDate||'')+'"><button class="btn btn-primary btn-sm" onclick="fmFuSave('+t.id+',document.getElementById(\'fm-fu-date\').value)">Save</button></div>'
+    +'<div style="font-size:12px;color:var(--text3);margin-top:10px">Shows in '+(fmIsZab()?'your Facebook Scrape follow-ups':'your DMV CRM follow-ups')+'.</div>'
+    +(t.followUpDate?'<button class="btn btn-secondary btn-sm" style="margin-top:10px;color:#dc2626" onclick="fmFuSave('+t.id+',\'\')">Remove follow-up</button>':'')+'</div></div></div>';
+}
+async function fmFuSave(id,date){
+  var t=jvLeads.filter(function(x){ return String(x.id)===String(id); })[0]; if(!t) return;
+  var who=date?(fmIsZab()?'Zablon':'Mike'):'';
+  try{ await sbFetch('jv_leads?id=eq.'+t.id,'PATCH',{follow_up_date:date,follow_up_owner:who}); }
+  catch(e){ showToast('Follow-up not saved: '+String((e&&e.message)||e).slice(0,120),'error'); return; }
+  t.followUpDate=date; t.followUpOwner=who; closeModal();
+  showToast(date?'Follow-up set for '+date:'Follow-up removed','success');
+  render();
+}
+
 // =================== FB Messages page: every Marketplace conversation, laid out like the Slack page ===================
+// Same split as Inbox: the owner sees everything (and can filter); Zablon sees only Zablon's states (not DC/MD/VA).
+function fmIsZab(){ return AUTH_ENABLED && !!authProfile && !isOwner() && /^zablon\b/i.test(String(authProfile.name||'').trim()); }
+function fmChatOwner(l){ var t=String((l&&l.location)||''), m=t.match(/,\s*([A-Za-z]{2})\s*$/)||t.match(/\b(DC|D\.C\.)\b/); var st=m?m[1].toUpperCase().replace(/\./g,''):''; return (st&&['DC','MD','VA'].indexOf(st)<0)?'Zablon':'Mike'; }
+function fmSees(l){ return !fmIsZab() || fmChatOwner(l)==='Zablon'; }
+function fmCanWrite(r){ return fbrCanApprove() || (fmIsZab() && !!r && fmChatOwner(r.l)==='Zablon'); }
+var fmWho='all';
 var fmRows=null, fmSel=0, fmQ='', fmErr='', fmPaused=false, fmTexts={}, fmShown='', fmTimer=null, fmBusy=false;
 async function fmLoad(){
   try{
@@ -9914,6 +9950,7 @@ async function fmLoad(){
       var ds=await sbFetch('mp_reply_drafts?select=*&listing_id='+inList+'&status=in.(draft,handoff,approved,sending,error)&order=id.desc&limit=500')||[];
       var draft={}, waiting={}; ds.forEach(function(d){ if(!draft[d.listing_id]) draft[d.listing_id]=d; if((d.status==='approved'||d.status==='sending')&&!waiting[d.listing_id]) waiting[d.listing_id]=d; });
       ls.forEach(function(l){
+        if(!fmSees(l)) return;
         var m=by[l.listing_id], last=m[m.length-1];
         // A deleted chat stays gone unless the seller writes again.
         if(l.chat_hidden_at && !m.some(function(x){ return x.direction==='in' && new Date(x.seen_at)>new Date(l.chat_hidden_at); })) return;
@@ -9939,7 +9976,7 @@ function fmStatus(r){
     if(r.last.direction==='out') return '';
     return '<div style="'+box+'background:#fef3c7;border:1px solid #fcd34d;color:#92400e"><b>&#129302; Bot says: you answer this one.</b><br>'+esc((d.note||'').replace(/^HANDOFF:\s*/i,''))+'</div>';
   }
-  if(d.status==='approved') return '<div style="'+box+'background:#dcfce7;border:1px solid #86efac;color:#166534">&#9203; Waiting to be sent'+(fmPaused?' (messages are paused now, it goes out after the pause)':' from your Mac')+':<br><i>'+esc(d.draft||'')+'</i>'+(fbrCanApprove()?'<br><button class="btn btn-secondary btn-sm" style="margin-top:6px" onclick="fmCancel('+d.id+')">Cancel</button>':'')+'</div>';
+  if(d.status==='approved') return '<div style="'+box+'background:#dcfce7;border:1px solid #86efac;color:#166534">&#9203; Waiting to be sent'+(fmPaused?' (messages are paused now, it goes out after the pause)':' from your Mac')+':<br><i>'+esc(d.draft||'')+'</i>'+(fmCanWrite(r)?'<br><button class="btn btn-secondary btn-sm" style="margin-top:6px" onclick="fmCancel('+d.id+')">Cancel</button>':'')+'</div>';
   if(d.status==='sending') return '<div style="'+box+'background:#dcfce7;border:1px solid #86efac;color:#166534">&#9203; Sending now:<br><i>'+esc(d.draft||'')+'</i></div>';
   if(d.status==='error' && r.last.direction==='out' && new Date(r.last.seen_at)>new Date(d.created_at)) return '';
   if(d.status==='error') return '<div style="'+box+'background:#fee2e2;border:1px solid #fca5a5;color:#991b1b"><b>Last reply failed:</b> '+esc(d.error||'')+'</div>';
@@ -9955,24 +9992,24 @@ function renderFbMsg(){
   var head='<div class="lt-head"><div><h2>&#128216; FB Messages</h2><p style="margin:2px 0 0;color:var(--text3);font-size:13px">Every Facebook Marketplace conversation.</p></div></div>';
   if(fmRows===null){ host.innerHTML='<div class="lt-wrap">'+head+'<div style="padding:40px;text-align:center;color:var(--text4);font-size:13px">Loading&hellip;</div></div>'; fmLoad().then(function(){ if(activeSection==='fbmsg') renderFbMsg(); }); return; }
   var q=fmQ.trim().toLowerCase();
-  var shown=fmRows.filter(function(r){ return !q || (fmName(r)+' '+(r.l.title||'')+' '+(r.l.location||'')+' '+r.msgs.map(function(m){return m.body;}).join(' ')).toLowerCase().indexOf(q)>=0; });
+  var shown=fmRows.filter(function(r){ return fmWho==='all'||fmIsZab()||fmChatOwner(r.l)===fmWho; }).filter(function(r){ return !q || (fmName(r)+' '+(r.l.title||'')+' '+(r.l.location||'')+' '+r.msgs.map(function(m){return m.body;}).join(' ')).toLowerCase().indexOf(q)>=0; });
   var sel=fmRows.filter(function(r){ return r.l.id===fmSel; })[0];
   var list=shown.length?shown.map(function(r){
     var ini=fmName(r).replace(/[^A-Za-z0-9 ]/g,'').trim().split(/\s+/).slice(0,2).map(function(w){return w.charAt(0).toUpperCase();}).join('')||'#';
     var need=r.draft&&r.draft.status==='handoff'&&r.last.direction!=='out';
     return '<div class="ib-it'+(r.l.reply_unread?' unr':'')+(r.l.id===fmSel?' sel':'')+'" onclick="fmOpen('+r.l.id+')"><div class="ib-av">'+esc(ini)+'</div><div style="min-width:0;flex:1"><div class="ib-n"><span>'+esc(fmName(r))+(r.l.reply_unread?'<span class="ib-dot">new</span>':'')+'</span><span class="ib-t">'+esc(fmWhen(r.last.seen_at))+'</span></div>'
-      +'<div class="ib-p">'+(need?'<b style="color:#b45309">Needs you</b> &middot; ':'')+esc(r.l.price_text||'')+' &middot; '+esc(r.l.title||'')+'</div><div class="ib-p">'+esc((r.last.direction==='out'?'Us: ':'')+String(r.last.body||'').replace(/\s+/g,' ').slice(0,80))+'</div></div></div>';
+      +'<div class="ib-p">'+(need?'<b style="color:#b45309">Needs you</b> &middot; ':'')+(!fmIsZab()&&fmChatOwner(r.l)==='Zablon'?'<b style="color:#6d28d9">Zablon</b> &middot; ':'')+esc(r.l.price_text||'')+' &middot; '+esc(r.l.title||'')+'</div><div class="ib-p">'+esc((r.last.direction==='out'?'Us: ':'')+String(r.last.body||'').replace(/\s+/g,' ').slice(0,80))+'</div></div></div>';
   }).join(''):'<div class="ib-empty">No conversations.</div>';
   var thread='<div class="ib-empty">Pick a conversation on the left.</div>';
   if(sel){
     var l=sel.l, busy=sel.draft&&(sel.draft.status==='approved'||sel.draft.status==='sending');
     var cmp;
-    if(!fbrCanApprove()) cmp='<div class="ib-cmp" style="font-size:12.5px;color:var(--text3)">Only Mike can reply or delete from here.</div>';
+    if(!fmCanWrite(sel)) cmp='<div class="ib-cmp" style="font-size:12.5px;color:var(--text3)">Only Mike can reply or delete from here.</div>';
     else if(!l.thread_url) cmp='<div class="ib-cmp" style="font-size:12.5px;color:var(--text3)">The chat link is not known yet, so replying from here is not possible. Use the Facebook post button.</div>';
     else cmp='<div class="ib-cmp"><textarea id="fm-text" class="form-input" placeholder="Write a message to '+esc(fmName(sel))+'. It is sent from Biruk\'s Facebook." oninput="fmTexts['+l.id+']=this.value">'+esc(fmTexts[l.id]||'')+'</textarea><div style="display:flex;gap:8px;align-items:center"><button id="fm-send" class="btn btn-primary btn-sm" onclick="fmSend()"'+(busy?' disabled':'')+'>&#128172; Send</button><span style="font-size:12px;color:var(--text3)">'+(busy?'One message is already waiting.':'Your Mac sends it (8am-9pm New York).')+'</span></div></div>';
     thread='<div class="ib-hd"><div style="min-width:0"><b>'+esc(fmName(sel))+'</b><div style="font-size:12px;color:var(--text3)">'+esc([l.price_text,l.title,l.location].filter(Boolean).join(' · '))+'</div></div><span style="flex:1"></span>'
       +fbLinkBtn(l.url,'Marketplace post')+fbLinkBtn(l.thread_url,'Facebook chat')
-      +(fbrCanApprove()?'<button class="btn btn-secondary btn-sm" style="color:#dc2626" onclick="fmDelete()">&#128465; Delete</button>':'')
+      +fmFuButton(fmTask(l))+(fmCanWrite(sel)?'<button class="btn btn-secondary btn-sm" style="color:#dc2626" onclick="fmDelete()">&#128465; Delete</button>':'')
       +'<button class="btn btn-secondary btn-sm ib-back" onclick="fmBack()">&larr; Back</button></div>'
       +'<div class="ib-msgs" id="fm-msgs">'+sel.msgs.map(function(m){ return fmBubble(sel,m); }).join('')+fmStatus(sel)+'</div>'+cmp;
   }
@@ -9980,7 +10017,7 @@ function renderFbMsg(){
   host.innerHTML='<div class="lt-wrap">'+head
     +(fmPaused?'<div style="background:#fef3c7;border:1px solid #fcd34d;color:#92400e;border-radius:10px;padding:8px 14px;margin:8px 0;font-size:13px">Facebook messages are paused right now. Nothing sends until the pause ends.</div>':'')
     +(fmErr?'<div style="color:#dc2626;font-weight:700;font-size:13px;margin:6px 0">Could not refresh: '+esc(fmErr)+'</div>':'')
-    +'<div class="ib-wrap'+(sel?' ib-open':'')+'"><div class="ib-ls"><div class="ib-tools"><input class="form-input" id="fm-q" placeholder="Search conversations" value="'+esc(fmQ)+'" oninput="fmSetQ(this.value)"></div><div class="ib-list">'+list+'</div></div><div class="ib-th">'+thread+'</div></div></div>';
+    +'<div class="ib-wrap'+(sel?' ib-open':'')+'"><div class="ib-ls"><div class="ib-tools"><input class="form-input" id="fm-q" placeholder="Search conversations" value="'+esc(fmQ)+'" oninput="fmSetQ(this.value)">'+(fmIsZab()?'':'<div class="ib-chips">'+[['all','All'],['Mike','Mike'],['Zablon','Zablon']].map(function(c){ return '<span class="ib-chip'+(fmWho===c[0]?' on':'')+'" onclick="fmWho=\''+c[0]+'\';renderFbMsg()">'+c[1]+'</span>'; }).join('')+'</div>')+'</div><div class="ib-list">'+list+'</div></div><div class="ib-th">'+thread+'</div></div></div>';
   var nl=host.querySelector('.ib-list'); if(nl) nl.scrollTop=lk;
   var m=document.getElementById('fm-msgs');
   if(m){ var key=fmSel+':'+sel.msgs.length+':'+(sel.draft?sel.draft.id+sel.draft.status:''); m.scrollTop=(key===fmShown&&keep!==null)?keep:m.scrollHeight; fmShown=key; }
@@ -10003,23 +10040,23 @@ async function fmWaiting(listingId){
   return !!(w&&w.length);
 }
 async function fmSend(){
-  var r=fmSelRow(); if(!r||fmBusy||!fbrCanApprove()) return;
+  var r=fmSelRow(); if(!r||fmBusy||!fmCanWrite(r)) return;
   var txt=String(fmTexts[fmSel]||'').trim(); if(!txt){ showToast('Write a message first','error'); return; }
   fmBusy=true; var b=document.getElementById('fm-send'); if(b){ b.disabled=true; b.textContent='Saving\u2026'; }
   try{
     if(await fmWaiting(r.l.listing_id)){ showToast('A message is already waiting to be sent in this chat','error'); await fmLoad(); fmBusy=false; if(activeSection==='fbmsg') renderFbMsg(); return; }
-    await sbFetch('mp_reply_drafts','POST',[{listing_id:r.l.listing_id,draft:txt,in_message:'',status:'approved',engine:'crm',note:'typed in CRM',approved_by:(currentUser&&currentUser.name)||'Mike',last_in_id:Date.now()}]);
+    await sbFetch('mp_reply_drafts','POST',[{listing_id:r.l.listing_id,draft:txt,in_message:'',status:'approved',engine:'crm',note:'typed in CRM',approved_by:(fmIsZab()?'Zablon':((currentUser&&currentUser.name)||'Mike')),last_in_id:Date.now()}]);
     delete fmTexts[fmSel]; showToast(fmPaused?'Saved. It sends after the pause ends.':'Saved. Your Mac will send it shortly.','success');
   }catch(e){ showToast('Not sent: '+String((e&&e.message)||e).slice(0,120),'error'); }
   await fmLoad(); fmBusy=false; if(activeSection==='fbmsg') renderFbMsg(); fbrLoad();
 }
 async function fmCancel(did){
-  if(!fbrCanApprove()) return;
+  if(!fmCanWrite(fmSelRow())) return;
   try{ await sbFetch('mp_reply_drafts?id=eq.'+did+'&status=eq.approved','PATCH',{status:'dismissed'}); }catch(e){ showToast('Could not cancel','error'); }
   await fmLoad(); if(activeSection==='fbmsg') renderFbMsg(); fbrLoad();
 }
 async function fmDelete(){
-  var r=fmSelRow(); if(!r||!fbrCanApprove()) return;
+  var r=fmSelRow(); if(!r||!fmCanWrite(r)) return;
   if(!confirm('Delete the conversation with '+fmName(r)+' from the CRM?\n\nThe chat stays on Facebook. The bot stops answering it. If they write something new, it shows up here again.')) return;
   try{
     await sbFetch('mp_listings?id=eq.'+r.l.id,'PATCH',{chat_hidden_at:new Date().toISOString(),reply_unread:false});
@@ -11645,7 +11682,7 @@ async function mpLoad(){
     ]);
     mpLast = (r[6]&&r[6][0])||null;
     mpToday = {}; (r[5]||[]).forEach(function(x){ var n=x.contacted_by||'?'; mpToday[n]=(mpToday[n]||0)+1; });
-    mpListings = r[0]||[]; mpSettings = (r[1]&&r[1][0])||null; mpCities = r[2]||[]; mpReq = (r[3]&&r[3][0])||null;
+    mpListings = (r[0]||[]).filter(fmSees); mpSettings = (r[1]&&r[1][0])||null; mpCities = r[2]||[]; mpReq = (r[3]&&r[3][0])||null;
     if(mpReq && !mpScan.running && (mpReq.status==='pending'||mpReq.status==='running') && Date.now()-new Date(mpReq.requested_at).getTime()<20*60000){ mpTrack(mpReq.id, new Date(mpReq.requested_at).getTime()); }
     fbWorker = (r[4]&&r[4][0])||fbWorker;
   } catch(e){ mpListings = mpListings||[]; showToast('Could not load Marketplace: '+String(e).slice(0,120),'error'); }
@@ -13539,9 +13576,9 @@ function renderLeadsTab(){
   const customizeBtn=`<div class="stat-card" onclick="showStatCustomizer()" style="cursor:pointer;justify-content:center;align-items:center;color:var(--text3)" title="Choose which counters show"><div style="font-size:12px;font-weight:700">&#9881;&#65039; Customize</div></div>`;
 
   // DMV Leads page stats mirror the DMV Follow-Up queue: DMV Leads + Tasks only, Nationwide excluded
-  const allFUCount = leads.filter(l=>!l.deleted&&!isD4DRow(l)&&!isFbLead(l)&&l.followUpDate&&!isBotFu(l)&&l.nationwide!=='Yes').length + jvLeads.filter(l=>!l.deleted&&l.followUpDate).length;
-  const allOverdue = leads.filter(l=>!l.deleted&&!isD4DRow(l)&&!isFbLead(l)&&l.followUpDate&&!isBotFu(l)&&l.nationwide!=='Yes'&&getFUStatus(l.followUpDate)==='overdue').length + jvLeads.filter(l=>!l.deleted&&l.followUpDate&&getFUStatus(l.followUpDate)==='overdue').length;
-  const allToday = leads.filter(l=>!l.deleted&&!isD4DRow(l)&&!isFbLead(l)&&l.followUpDate&&!isBotFu(l)&&l.nationwide!=='Yes'&&getFUStatus(l.followUpDate)==='today').length + jvLeads.filter(l=>!l.deleted&&l.followUpDate&&getFUStatus(l.followUpDate)==='today').length;
+  const allFUCount = leads.filter(l=>!l.deleted&&!isD4DRow(l)&&!isFbLead(l)&&l.followUpDate&&!isBotFu(l)&&l.nationwide!=='Yes').length + jvLeads.filter(l=>!l.deleted&&l.followUpDate&&!isZabFu(l)).length;
+  const allOverdue = leads.filter(l=>!l.deleted&&!isD4DRow(l)&&!isFbLead(l)&&l.followUpDate&&!isBotFu(l)&&l.nationwide!=='Yes'&&getFUStatus(l.followUpDate)==='overdue').length + jvLeads.filter(l=>!l.deleted&&l.followUpDate&&!isZabFu(l)&&getFUStatus(l.followUpDate)==='overdue').length;
+  const allToday = leads.filter(l=>!l.deleted&&!isD4DRow(l)&&!isFbLead(l)&&l.followUpDate&&!isBotFu(l)&&l.nationwide!=='Yes'&&getFUStatus(l.followUpDate)==='today').length + jvLeads.filter(l=>!l.deleted&&l.followUpDate&&!isZabFu(l)&&getFUStatus(l.followUpDate)==='today').length;
   const overdueChip=`<div class="stat-card" onclick="setTab('followups')" style="${allOverdue>0?'border-color:#fca5a5;background:#fee2e2;':''}"><div class="stat-dot" style="background:#dc2626"></div><div><div class="stat-num" style="${allOverdue>0?'color:#dc2626':''}">${allOverdue}</div><div class="stat-label" style="${allOverdue>0?'color:#dc2626':''}">Overdue</div></div></div>`;
   const fuChip=`<div class="stat-card" onclick="setTab('followups')" style="${allToday>0?'border-color:#fcd34d;background:#fef3c7;':'border-color:#5eead4;background:#f0fdfa;'}"><div class="stat-dot" style="background:${allToday>0?'#b45309':'#0d9488'}"></div><div><div class="stat-num" style="color:${allToday>0?'#b45309':'#0d9488'}">${allToday>0?allToday:allFUCount}</div><div class="stat-label" style="color:${allToday>0?'#b45309':'#0d9488'}">${allToday>0?'Due Today':'Follow-Ups'}</div></div></div>`;
 
@@ -13899,7 +13936,7 @@ function buildFollowUpQueueHTML(nationwideOnly){
         allFU.push({lead:l, type:'dmv', isTask:false});
       }
     });
-    jvLeads.forEach(function(l){
+    jvLeads.forEach(function(l){ if(isZabFu(l)) return;
       if(!l.deleted && l.followUpDate && l.d4dStatus!=='mail_queued' && l.d4dStatus!=='mail_sent' && l.d4dStatus!=='muna'){
         allFU.push({lead:l, type:'task', isTask:true});
       }
@@ -14971,6 +15008,7 @@ var jvDateTo = '';
 var jvSelectedLeads = new Set();
 
 function renderJVLeadsTab(){
+  if(!document.getElementById('tab-content')){ if(activeSection!=='outreach') render(); return; }
   var statuses = getJVStatuses();
   var jvMk = jvRecentMonth ? mostRecentMonthKey(jvLeads.filter(function(l){return !l.deleted;}),'dateAdded') : '';
 
@@ -14991,7 +15029,7 @@ function renderJVLeadsTab(){
   var cold = jvLeads.filter(function(l){return !l.deleted&&l.score==='Cold';}).length;
 
   // Follow-up section
-  var withFU = jvLeads.filter(function(l){return !l.deleted&&l.followUpDate&&l.d4dStatus!=='mail_queued'&&l.d4dStatus!=='mail_sent' && l.d4dStatus!=='muna';}).sort(function(a,b){return a.followUpDate>b.followUpDate?1:-1;});
+  var withFU = jvLeads.filter(function(l){return !l.deleted&&!isZabFu(l)&&l.followUpDate&&l.d4dStatus!=='mail_queued'&&l.d4dStatus!=='mail_sent' && l.d4dStatus!=='muna';}).sort(function(a,b){return a.followUpDate>b.followUpDate?1:-1;});
   var fuOverdue = withFU.filter(function(l){return getFUStatus(l.followUpDate)==='overdue';});
   var fuToday = withFU.filter(function(l){return getFUStatus(l.followUpDate)==='today';});
   var fuSoon = withFU.filter(function(l){return getFUStatus(l.followUpDate)==='soon';});
@@ -15353,7 +15391,7 @@ function openEditTask(id){
 // Tasks marked Pending / Off Market / Sold move into DMV Leads (cloud-first: lead saved before the task is removed).
 var JV_TO_DMV_STATUS={'Pending':'Pending','Off Market':'Off-Market','Sold':'Sold'};
 async function jvMaybeMoveToDMV(t){
-  var ls=JV_TO_DMV_STATUS[t.jvStatus]; if(!ls || t.deleted) return;
+  var ls=JV_TO_DMV_STATUS[t.jvStatus]; if(!ls || t.deleted || isZabFu(t)) return;   // Zablon's follow-ups stay with Zablon, not moved into DMV leads
   var newId=(leads.length?Math.max.apply(null,leads.map(function(x){return +x.id||0;})):0)+1;
   var by=(currentUser&&currentUser.name)||'Me';
   var lead={ id:newId, month:'', name:t.name||'', status:ls, phone:t.phone||'', marketingType:t.jvMarketing||'',
