@@ -3956,7 +3956,7 @@ async function dcRunRehab(){
   if(!imgs.length){ showToast('Paste photo links or upload photos first','error'); return; }
   b.disabled=true; s.textContent='Reading '+imgs.length+' photo(s)…';
   try{
-    var r=await fetch(DC_FN_URL,{method:'POST',headers:{'apikey':SUPABASE_KEY,'Authorization':'Bearer '+SUPABASE_KEY,'Content-Type':'application/json'},
+    var r=await fetch(DC_FN_URL,{method:'POST',headers:{'apikey':SUPABASE_KEY,'Authorization':'Bearer '+sbAuthToken(),'Content-Type':'application/json'},
       body:JSON.stringify({images:imgs,address:d.address,sqft:d.sqft,beds:d.beds,baths:d.baths,notes:d.notes})});
     var j=await r.json();
     if(j.error){ b.disabled=false; s.textContent=''; showToast(j.message||'Estimate failed','error'); return; }
@@ -4623,7 +4623,7 @@ async function dcwRunRehab(id){
   if(!imgs.length){ showToast('Paste photo links or add photos first','error'); return; }
   dcw.rehabBusy=true; dcwPaint();
   try{
-    var r=await fetch(DC_FN_URL,{method:'POST',headers:{'apikey':SUPABASE_KEY,'Authorization':'Bearer '+SUPABASE_KEY,'Content-Type':'application/json'},
+    var r=await fetch(DC_FN_URL,{method:'POST',headers:{'apikey':SUPABASE_KEY,'Authorization':'Bearer '+sbAuthToken(),'Content-Type':'application/json'},
       body:JSON.stringify({images:imgs,address:d.address,sqft:d.sqft,beds:d.beds,baths:d.baths,notes:d.notes})});
     var j=await r.json();
     if(j.error){ showToast(j.message||'Estimate failed','error'); }
