@@ -2738,7 +2738,7 @@ function fbHandoffCardHTML(){
       +'<div style="min-width:0"><div style="font-weight:800;font-size:14px;color:var(--text1)">'+esc(h.name||'(no name)')
       +(h.phone?' &middot; <a href="#" data-phone="'+esc(String(h.phone).split('/')[0].trim())+'" data-cid="'+esc(h.ghl_contact_id||'')+'" onclick="openGHL(this.dataset.phone,this.dataset.cid,event);event.stopPropagation()" style="color:var(--accent);font-weight:700;text-decoration:none">'+esc(h.phone)+' &#8599;</a>':'')+'</div>'
       +'<div style="font-size:12px;color:#92400e;margin-top:2px">'+esc(h.reason||'')+' <span style="color:var(--text3)">&middot; '+esc(when)+'</span></div></div>'
-      +'<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center"><button class="btn btn-primary btn-sm" onclick="botHandoffOpen('+(h.lead_id||0)+')" style="font-weight:700">Open lead</button>'
+      +'<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center"><button class="btn btn-primary btn-sm" onclick="botHandoffOpen('+(h.lead_id||0)+')" style="font-weight:700">Open lead</button>'+hoFbBtn(h)
       +'<button class="btn btn-secondary btn-sm" onclick="botHandoffDone('+h.id+')" style="font-weight:700">&#10003; Handled</button>'+hoAssignSelect(h)+'</div></div>';
   }).join('');
   return '<div style="background:#fffbeb;border:1px solid #fcd34d;border-left:4px solid #f59e0b;border-radius:12px;padding:12px 14px;margin-bottom:16px">'
@@ -9332,7 +9332,7 @@ function renderHwaitTab(){
       +'<div style="font-size:13px;color:#92400e;margin-top:2px">'+esc(h.reason||'')+'</div>'
       +'<div style="font-size:12px;color:var(--text3);margin-top:3px">'+esc(who(h))+' &middot; '+esc(when)+'</div>'
       +(h.transcript?'<details style="margin-top:4px"><summary style="cursor:pointer;font-size:12px;color:var(--accent)">Last texts</summary><div style="white-space:pre-wrap;font-size:12px;margin-top:4px">'+esc(String(h.transcript).slice(-700))+'</div></details>':'')+'</div>'
-      +'<div style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn btn-primary btn-sm" onclick="hoGo('+(h.lead_id||0)+',\''+esc(h.audience||'')+'\')" style="font-weight:700">Open lead</button>'
+      +'<div style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn btn-primary btn-sm" onclick="hoGo('+(h.lead_id||0)+',\''+esc(h.audience||'')+'\')" style="font-weight:700">Open lead</button>'+hoFbBtn(h)
       +'<button class="btn btn-sm" onclick="hwDone('+h.id+')" style="font-weight:800;background:#16a34a;color:#fff;border:0">&#10003; Handled</button></div></div>';
   }).join(''):'<div class="empty"><div class="empty-icon">&#9989;</div><h3>Nobody is waiting on a human</h3></div>';
   host.innerHTML='<div style="padding:0 4px">'+botSubNav()+head+body+'</div>';
@@ -9429,7 +9429,7 @@ function hoRender(){
     var when=h.created_at?new Date(h.created_at).toLocaleString([], {month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}):'';
     return '<div class="ho-item"><div style="font-weight:800;font-size:14px">'+esc(h.name||'(no name)')+(h.phone?' \u00b7 <span style="color:var(--accent)">'+esc(h.phone)+'</span>':'')+'</div>'
       +'<div style="font-size:12px;color:#92400e;margin:2px 0 8px">'+esc(h.reason||'')+' <span style="color:var(--text3)">\u00b7 '+esc(when)+'</span></div>'
-      +'<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center"><button class="btn btn-primary btn-sm" onclick="hoGo('+(h.lead_id||0)+',\''+esc(h.audience||'')+'\')" style="font-weight:700">Open lead</button>'
+      +'<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center"><button class="btn btn-primary btn-sm" onclick="hoGo('+(h.lead_id||0)+',\''+esc(h.audience||'')+'\')" style="font-weight:700">Open lead</button>'+hoFbBtn(h)
       +'<button class="btn btn-secondary btn-sm" onclick="hoHandled('+h.id+')" style="font-weight:700">\u2713 Handled</button>'
       +'<button class="btn btn-sm" onclick="hoDelete('+h.id+','+(h.lead_id||0)+')" title="Delete this lead from the CRM and clear the handoff" style="font-weight:700;background:#fee2e2;color:#991b1b;border:1px solid #fca5a5">\uD83D\uDDD1 Delete</button>'+hoTrainBtn(h)+hoAssignSelect(h)+'</div></div>';
   }).join('');
@@ -9793,6 +9793,14 @@ function emOpenLead(id){
 }
 // =================== Facebook Marketplace replies button (floating, every tab) ===================
 var fbrItems=[], fbrOpen=false;
+// Buttons that jump straight to the Facebook post / chat (only real facebook.com links).
+function fbOk(u){ return /^https:\/\/(www\.|web\.|m\.)?facebook\.com\//i.test(String(u||'')); }
+function fbLinkBtn(u,label){ return fbOk(u)?'<a href="'+esc(u)+'" target="_blank" rel="noopener" onclick="event.stopPropagation()" style="display:inline-block;background:#1877f2;color:#fff;border-radius:8px;padding:6px 11px;font:700 12px system-ui;text-decoration:none">'+label+' &#8599;</a>':''; }
+// A Marketplace handoff keeps the post address on its task, so the handoff card can open it too.
+function hoFbBtn(h){
+  var t=(typeof jvLeads!=='undefined'?jvLeads:[]).find(function(x){ return String(x.id)===String(h.lead_id); });
+  return t?fbLinkBtn(t.fbLink,'Facebook post'):'';
+}
 function fbrMount(){
   if(authProfile && authProfile.role==='recipient') return;
   if(document.getElementById('fbr-root')) return;
@@ -9821,7 +9829,7 @@ function fbrAlert(fresh){
   if(!fbrTitleT){ var on=false; fbrTitleT=setInterval(function(){ on=!on; document.title=on?'\u{1F4AC} New Facebook reply!':fbrOrigTitle; if(!document.hidden && !fbrItems.length){ clearInterval(fbrTitleT); fbrTitleT=null; document.title=fbrOrigTitle; } },900); }
 }
 async function fbrLoad(){
-  try{ fbrItems=await sbFetch('mp_listings?select=id,listing_id,title,seller_name,price_text,last_reply,last_reply_at&reply_unread=eq.true&order=last_reply_at.desc&limit=50')||[]; }catch(e){ return; }
+  try{ fbrItems=await sbFetch('mp_listings?select=id,listing_id,title,seller_name,price_text,last_reply,last_reply_at,url,thread_url&reply_unread=eq.true&order=last_reply_at.desc&limit=50')||[]; }catch(e){ return; }
   try{ var ds=await sbFetch('mp_reply_drafts?select=*&status=in.(draft,handoff,approved,sending,error)&order=id.desc&limit=200')||[]; fbrDrafts={}; ds.forEach(function(d){ if(!fbrDrafts[d.listing_id]) fbrDrafts[d.listing_id]=d; }); }catch(e){}
   var keys=fbrItems.map(function(r){ return r.id+'|'+r.last_reply_at; });
   if(fbrKnown!==null){ var fresh=fbrItems.filter(function(r,i){ return fbrKnown.indexOf(keys[i])<0; }); if(fresh.length) fbrAlert(fresh); }
@@ -9840,7 +9848,7 @@ function fbrRender(){
       +'<div style="font-size:11.5px;color:var(--text3)">'+esc(r.title||'')+' &middot; '+esc(mpAgo(r.last_reply_at))+'</div>'
       +'<div style="font-size:12.5px;margin-top:4px;white-space:pre-wrap;max-height:70px;overflow:hidden">'+esc((r.last_reply||'').slice(0,200))+'</div>'
       +fbrDraftHTML(r)
-      +'<div class="fbr-act"><button onclick="fbrGo('+r.id+')">Open</button><button class="g" onclick="fbrHandled('+r.id+')">&#10003; Handled</button></div></div>';
+      +'<div class="fbr-act">'+fbLinkBtn(r.url,'Facebook post')+fbLinkBtn(r.thread_url,'Chat')+'<button onclick="fbrGo('+r.id+')">Open</button><button class="g" onclick="fbrHandled('+r.id+')">&#10003; Handled</button></div></div>';
   }).join('');
 }
 function fbrToggle(v){ fbrOpen=(typeof v==='boolean')?v:!fbrOpen; var p=document.getElementById('fbr-panel'); if(p) p.classList.toggle('open',fbrOpen); if(fbrOpen) fbrLoad(); }
