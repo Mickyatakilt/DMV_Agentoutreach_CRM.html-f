@@ -11141,10 +11141,104 @@ function renderD4DSection(){
       +'<div class="tab '+(d4dTab==='muna'?'active':'')+'" onclick="d4dSetTab(\'muna\')">&#10145;&#65039; Send to Muna'
         +(munaN?' <span style="background:#fff7ed;color:#c2410c;border:1px solid #fdba74;border-radius:10px;padding:1px 7px;font-size:10px;font-weight:700">'+munaN+'</span>':'')
       +'</div>'
+      +'<div class="tab '+(d4dTab==='board'?'active':'')+'" onclick="d4dSetTab(\'board\')">&#128203; Board</div>'
     +'</div>'
-    +(d4dTab==='bot' ? renderD4DBotTabHTML() : d4dTab==='muna' ? renderD4DMunaTabHTML() : d4dTab==='mail' ? renderD4DMailTabHTML() : d4dTab==='hot' ? renderD4DHotTabHTML() : renderD4DLeadsTabHTML())
+    +(d4dTab==='board' ? renderD4DBoardTabHTML() : d4dTab==='bot' ? renderD4DBotTabHTML() : d4dTab==='muna' ? renderD4DMunaTabHTML() : d4dTab==='mail' ? renderD4DMailTabHTML() : d4dTab==='hot' ? renderD4DHotTabHTML() : renderD4DLeadsTabHTML())
     +'</div>';
   rvUpdateBar();
+}
+// ---- D4D Board: where every lead is in the texting rotation ----
+var D4DBOARD_COLS=[['ready','Ready to text','#64748b'],['first','1st number: texted','#0369a1'],['follow','1st number: follow-up','#4338ca'],
+  ['second','Text to 2nd number','#c2410c'],['call','No reply: call','#b45309'],['replied','Replied / said no','#6b21a8'],['stopped','Stopped / problem','#b91c1c']];
+var d4dBoardRows={}, d4dBoardTimer=null, d4dBoardSeq=0, d4dBoardErr='';
+function d4dBoardTen(n){ return String(n||'').replace(/\D/g,'').slice(-10); }
+// the first number = the one that was texted first
+function d4dBoardFirst(rows){
+  var t=rows.filter(function(r){ return r.kind!=='handoff' && r.status==='sent' && r.sent_at; }).sort(function(a,b){ return new Date(a.sent_at)-new Date(b.sent_at); });
+  var any=rows.filter(function(r){ return r.step===1; });
+  return d4dBoardTen((t[0]||any[0]||rows[0]||{}).phone);
+}
+function d4dBoardStage(rows,nums){
+  if(!rows || !rows.length){
+    // never in the text bot: go by the text and call circles ticked by hand
+    var tx=(nums||[]).filter(function(n){ return n.texts; });
+    if(tx.length>1) return 'second';
+    if(tx.length) return tx[0].texts>1?'follow':'first';
+    return (nums||[]).some(function(n){ return n.calls; })?'call':'ready';
+  }
+  if(rows.some(function(r){ return r.status==='cancelled' && /replied|real hand-off|opt.?out|DND|paused/i.test(r.note||''); })) return 'replied';
+  if(rows.some(function(r){ return r.kind==='handoff' && r.status==='sent'; })) return 'call';
+  var open=rows.filter(function(r){ return r.status==='pending' || r.status==='sending'; });
+  if(!open.length && rows.some(function(r){ return r.status==='cancelled' && /GHL tag|lead status|another bot/i.test(r.note||''); })) return 'stopped';
+  // texted, no reply, nothing left to send (even if the hand-off itself was cancelled): a person still has to call
+  if(!open.length) return rows.some(function(r){ return r.kind!=='handoff' && r.status==='sent'; })?'call':'stopped';
+  var first=d4dBoardFirst(rows);
+  if(rows.some(function(r){ return r.kind!=='handoff' && d4dBoardTen(r.phone)!==first && (r.status==='sent'||r.status==='pending'||r.status==='sending'); })) return 'second';
+  if(rows.some(function(r){ return r.kind!=='handoff' && r.step===2 && r.status==='sent'; })) return 'follow';
+  return 'first';
+}
+// one line per phone number: how many texts and calls it has had
+function d4dBoardNumbers(l,rows){
+  var out=[], by={};
+  plGet(l).forEach(function(p){ var k=d4dBoardTen(p.n); if(k.length!==10||by[k]) return; by[k]={n:k,texts:+p.texts||0,calls:+p.calls||0,wrong:p.status==='wrong'}; out.push(by[k]); });
+  var sent={};
+  (rows||[]).forEach(function(r){ var k=d4dBoardTen(r.phone); if(r.kind!=='handoff'&&r.status==='sent') sent[k]=(sent[k]||0)+1; });
+  Object.keys(sent).forEach(function(k){ if(!by[k]){ by[k]={n:k,texts:0,calls:0,wrong:false}; out.push(by[k]); } by[k].texts=Math.max(by[k].texts,sent[k]); });
+  var first=rows&&rows.length?d4dBoardFirst(rows):'';
+  out.sort(function(a,b){ return (b.n===first)-(a.n===first); });
+  return out;
+}
+function d4dBoardData(){
+  return leads.filter(function(l){ return !l.deleted && isD4DLead(l); }).map(function(l){
+    var rows=(d4dBoardRows[l.id]&&d4dBoardRows[l.id].rows)||[];
+    var nums=d4dBoardNumbers(l,rows);
+    return {l:l, rows:rows, nums:nums, stage:d4dBoardStage(rows,nums)};
+  }).filter(function(x){ return x.rows.length || x.nums.some(function(n){ return !n.wrong; }); });
+}
+function d4dBoardCardHTML(x){
+  var nums=x.nums.map(function(n,i){
+    return '<div style="font-size:11.5px;color:'+(n.wrong?'#b91c1c':'#334155')+';white-space:nowrap">'+(i+1)+'. '+esc(rvFmtPhone(n.n))+(n.wrong?' (wrong)':'')
+      +'<span style="color:#64748b"> &middot; '+n.texts+' text'+(n.texts===1?'':'s')+' &middot; '+n.calls+' call'+(n.calls===1?'':'s')+'</span></div>';
+  }).join('');
+  var next=x.rows.filter(function(r){ return r.status==='pending'||r.status==='sending'; }).sort(function(a,b){ return new Date(a.send_at)-new Date(b.send_at); })[0];
+  var nx=next && x.stage!=='replied' && x.stage!=='call' ? '<div style="font-size:11px;color:#075985;margin-top:3px">Next: '+(next.kind==='handoff'?'call hand-off':'text')+' '+esc(d4dBotFmt(next.send_at))+'</div>' : '';
+  return '<div onclick="openDetail('+x.l.id+')" style="background:var(--surface,#fff);border:1px solid var(--border,#e2e8f0);border-radius:8px;padding:8px;margin-top:7px;cursor:pointer">'
+    +'<div style="font-size:12.5px;font-weight:700">'+esc(x.l.address||'(no address)')+'</div>'
+    +'<div style="font-size:11.5px;color:#64748b;margin-bottom:3px">'+esc(x.l.name||'')+'</div>'+nums+nx+(x.stage==='call'&&x.rows.some(function(r){ return r.kind==='handoff'&&r.status==='cancelled'; })?'<div style="font-size:11px;color:#b91c1c;margin-top:3px">Hand-off never ran</div>':'')+'</div>';
+}
+function d4dBoardBodyHTML(){
+  var data=d4dBoardData(), texted=0, called=0, two=0;
+  data.forEach(function(x){ x.nums.forEach(function(n,i){ if(n.texts) texted++; if(n.calls) called++; }); if(x.nums.filter(function(n){ return n.texts; }).length>1) two++; });
+  var score=function(label,v){ return '<div style="border:1px solid var(--border,#e2e8f0);border-radius:10px;padding:8px 14px;background:var(--surface,#fff)"><div style="font-size:11.5px;color:#64748b">'+label+'</div><div style="font-size:21px;font-weight:800">'+v+'</div></div>'; };
+  return (d4dBoardErr?'<div style="color:#b91c1c;font-size:12.5px;margin-bottom:8px">'+esc(d4dBoardErr)+'</div>':'')
+    +'<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">'+score('Numbers texted',texted)+score('Numbers called',called)+score('Leads texted on a 2nd number',two)+'</div>'
+    +'<div style="display:flex;gap:8px;overflow-x:auto;align-items:flex-start;padding-bottom:8px">'
+    +D4DBOARD_COLS.map(function(c){
+      var list=data.filter(function(x){ return x.stage===c[0]; });
+      return '<div data-col="'+c[0]+'" style="flex:0 0 250px;background:var(--surface2,#f1f5f9);border-radius:10px;padding:8px;border-top:3px solid '+c[2]+'">'
+        +'<div style="font-size:12px;font-weight:800;color:'+c[2]+'">'+c[1]+' ('+list.length+')</div>'
+        +'<div style="max-height:520px;overflow-y:auto">'+(list.map(d4dBoardCardHTML).join('')||'<div style="font-size:12px;color:#94a3b8;padding:10px 0">None</div>')+'</div></div>';
+    }).join('')+'</div>';
+}
+async function d4dBoardLoad(){
+  var seq=++d4dBoardSeq;
+  try{
+    var ids=leads.filter(function(l){ return !l.deleted && isD4DLead(l); }).map(function(l){ return l.id; });
+    var r=await fetch(SUPABASE_URL+'/rest/v1/rpc/d4d_bot_status',{ method:'POST', headers:{ 'apikey':SUPABASE_KEY, 'Authorization':'Bearer '+sbAuthToken(), 'Content-Type':'application/json' }, body:JSON.stringify({lead_ids:ids}) });
+    if(!r.ok) throw new Error('status '+r.status);
+    var data=(await r.json())||{};
+    if(seq!==d4dBoardSeq) return;
+    d4dBoardRows=data; d4dBoardErr='';
+    Object.keys(data).forEach(function(k){ var l=leads.find(function(y){ return y.id===+k; }); if(l && data[k].phones) l.phones=data[k].phones; });
+  }catch(e){ if(seq!==d4dBoardSeq) return; d4dBoardErr='Could not refresh the texting status. The boxes may be out of date.'; }
+  var h=document.getElementById('d4dboard-body'); if(h && activeSection==='d4d' && d4dTab==='board') h.innerHTML=d4dBoardBodyHTML();
+}
+function renderD4DBoardTabHTML(){
+  d4dBoardLoad();
+  clearTimeout(d4dBoardTimer);
+  d4dBoardTimer=setTimeout(function pollBoard(){ if(activeSection==='d4d'&&d4dTab==='board'){ d4dBoardLoad(); d4dBoardTimer=setTimeout(pollBoard,30000); } },30000);
+  return '<p style="font-size:12px;color:var(--text3);margin:-4px 0 12px">Each card moves by itself: 1st number text, follow-up, 2nd number, then a call. Updates every 30 seconds. Call counts come from the call circles on the lead.</p>'
+    +'<div id="d4dboard-body">'+d4dBoardBodyHTML()+'</div>';
 }
 function renderD4DLeadsTabHTML(){
   var items = leads.filter(function(l){ return !l.deleted && l.needsReview && isD4DLead(l) && l.d4dStatus!=='mail_queued' && l.d4dStatus!=='mail_sent' && l.d4dStatus!=='muna' && !d4dIsHot(l); }).map(function(l){ return {kind:'lead', l:l}; })
