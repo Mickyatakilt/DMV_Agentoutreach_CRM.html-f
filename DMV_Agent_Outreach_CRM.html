@@ -2834,6 +2834,7 @@ function sidebarHTML(){
       +'<span class="crm-sb-ico">'+it.ic+'</span>'
       +'<span class="crm-sb-label">'+it.lb+'</span>'
       +(it.soon?'<span class="crm-sb-soon">SOON</span>':'')
+      +(it.k==='fbmsg'?'<span class="ib-dot fm-badge" style="margin-left:auto;display:'+(fmUnreadCount()?'inline-flex':'none')+'">'+fmUnreadCount()+'</span>':'')
       +(it.k==='slack'?'<span id="sl-badge" class="ib-dot" style="margin-left:auto;display:'+(slUnread?'inline-flex':'none')+'">'+slUnread+'</span>':'')
     +'</div>';
   }).join('');
@@ -2852,6 +2853,7 @@ function bottomNavHTML(){
   var items = sbItems().map(function(it){
     return '<button class="crm-bn-item '+(activeSection===it.k?'active':'')+'" onclick="setSection(\''+it.k+'\')" aria-label="'+it.lb+'">'
       +'<span class="bn-ic">'+it.ic+'</span><span class="bn-lb">'+it.sl+'</span>'
+      +(it.k==='fbmsg'?'<span class="ib-dot fm-badge" style="display:'+(fmUnreadCount()?'inline-flex':'none')+'">'+fmUnreadCount()+'</span>':'')
     +'</button>';
   }).join('');
   return '<nav class="crm-bottomnav">'+items+'</nav>';
@@ -9838,7 +9840,11 @@ async function fbrLoad(){
   fbrKnown=keys;
   fbrRender();
 }
+function fmMine(l){ return fmChatOwner(l)===(fmIsZab()?'Zablon':'Mike'); }
+function fmUnreadCount(){ var me=fmIsZab()?'Zablon':'Mike'; return (fbrItems||[]).filter(function(r){ return fmChatOwner(r)===me; }).length; }
+function fmBadge(){ var n=fmUnreadCount(); document.querySelectorAll('.fm-badge').forEach(function(b){ b.textContent=String(n); b.style.display=n?'inline-flex':'none'; }); }
 function fbrRender(){
+  fmBadge();
   var fab=document.getElementById('fbr-fab'), badge=document.getElementById('fbr-badge'), list=document.getElementById('fbr-list'); if(!fab) return;
   var n=fbrItems.length; fab.classList.toggle('on', n>0);
   if(badge) badge.textContent=n>99?'99+':String(n);
@@ -9873,7 +9879,8 @@ async function fbrDraftSend(id){
   var ta=document.getElementById('fbr-d-'+id); var txt=ta?ta.value.trim():''; if(!txt){ showToast('The reply is empty','error'); return; }
   var lid=Object.keys(fbrDrafts).filter(function(k){ return fbrDrafts[k].id===id; })[0];
   try{ if(lid && await fmWaiting(lid)){ showToast('A message is already waiting to be sent in this chat','error'); return; }
-    await sbFetch('mp_reply_drafts?id=eq.'+id,'PATCH',{draft:txt,status:'approved',approved_by:(currentUser&&currentUser.name)||'CRM'}); showToast('Approved. Your Mac will send it within a minute or two.','success'); }
+    await sbFetch('mp_reply_drafts?id=eq.'+id,'PATCH',{draft:txt,status:'approved',approved_by:(currentUser&&currentUser.name)||'CRM'}); showToast('Approved. Your Mac will send it within a minute or two.','success');
+    if(lid){ await sbFetch('mp_listings?listing_id=eq.'+encodeURIComponent(lid),'PATCH',{reply_unread:false}); (mpListings||[]).concat((fmRows||[]).map(function(r){ return r.l; })).forEach(function(l){ if(String(l.listing_id)===String(lid)) l.reply_unread=false; }); } }
   catch(e){ showToast('Could not approve: '+String(e).slice(0,120),'error'); }
   fbrLoad();
 }
@@ -10009,7 +10016,7 @@ function renderFbMsg(){
     else cmp='<div class="ib-cmp"><textarea id="fm-text" class="form-input" placeholder="Write a message to '+esc(fmName(sel))+'. It is sent from Biruk\'s Facebook." oninput="fmTexts['+l.id+']=this.value">'+esc(fmTexts[l.id]||'')+'</textarea><div style="display:flex;gap:8px;align-items:center"><button id="fm-send" class="btn btn-primary btn-sm" onclick="fmSend()"'+(busy?' disabled':'')+'>&#128172; Send</button><span style="font-size:12px;color:var(--text3)">'+(busy?'One message is already waiting.':'Your Mac sends it (8am-9pm New York).')+'</span></div></div>';
     thread='<div class="ib-hd"><div style="min-width:0"><b>'+esc(fmName(sel))+'</b><div style="font-size:12px;color:var(--text3)">'+esc([l.price_text,l.title,l.location].filter(Boolean).join(' · '))+'</div></div><span style="flex:1"></span>'
       +fbLinkBtn(l.url,'Marketplace post')+fbLinkBtn(l.thread_url,'Facebook chat')
-      +fmFuButton(fmTask(l))+(fmCanWrite(sel)?'<button class="btn btn-secondary btn-sm" style="color:#dc2626" onclick="fmDelete()">&#128465; Delete</button>':'')
+      +(l.reply_unread&&fmMine(l)?'<button class="btn btn-primary btn-sm" style="background:#16a34a;border-color:#16a34a" onclick="fmMarkRead()">&#10003; Mark as read</button>':'')+fmFuButton(fmTask(l))+(fmCanWrite(sel)?'<button class="btn btn-secondary btn-sm" style="color:#dc2626" onclick="fmDelete()">&#128465; Delete</button>':'')
       +'<button class="btn btn-secondary btn-sm ib-back" onclick="fmBack()">&larr; Back</button></div>'
       +'<div class="ib-msgs" id="fm-msgs">'+sel.msgs.map(function(m){ return fmBubble(sel,m); }).join('')+fmStatus(sel)+'</div>'+cmp;
   }
@@ -10025,11 +10032,14 @@ function renderFbMsg(){
 function fmSetQ(v){ fmQ=v; renderFbMsg(); var q=document.getElementById('fm-q'); if(q){ q.focus(); q.setSelectionRange(v.length,v.length); } }
 function fmSelRow(){ return (fmRows||[]).filter(function(r){ return r.l.id===fmSel; })[0]; }
 function fmBack(){ fmSel=0; renderFbMsg(); }
-function fmOpen(id){
-  fmSel=id; fmShown=''; renderFbMsg();
-  var r=fmSelRow(); if(!r||!r.l.reply_unread) return;
-  r.l.reply_unread=false; renderFbMsg();
-  sbFetch('mp_listings?id=eq.'+id,'PATCH',{reply_unread:false}).then(function(){ (mpListings||[]).forEach(function(l){ if(l.id===id) l.reply_unread=false; }); fbrLoad(); }).catch(function(){ showToast('Could not mark as read','error'); });
+function fmOpen(id){ fmSel=id; fmShown=''; renderFbMsg(); }
+async function fmMarkRead(row){
+  var r=row||fmSelRow(); if(!r||!fmMine(r.l)) return;
+  var id=r.l.id;
+  try{ await sbFetch('mp_listings?id=eq.'+id,'PATCH',{reply_unread:false}); }catch(e){ showToast('Could not mark as read','error'); return; }
+  r.l.reply_unread=false; (mpListings||[]).forEach(function(l){ if(l.id===id) l.reply_unread=false; });
+  fbrItems=fbrItems.filter(function(x){ return x.id!==id; }); fbrRender();
+  if(activeSection==='fbmsg') renderFbMsg();
 }
 function fmUseDraft(){
   var r=fmSelRow(), t=document.getElementById('fm-text'); if(!r||!t||!r.draft) return;
@@ -10046,7 +10056,7 @@ async function fmSend(){
   try{
     if(await fmWaiting(r.l.listing_id)){ showToast('A message is already waiting to be sent in this chat','error'); await fmLoad(); fmBusy=false; if(activeSection==='fbmsg') renderFbMsg(); return; }
     await sbFetch('mp_reply_drafts','POST',[{listing_id:r.l.listing_id,draft:txt,in_message:'',status:'approved',engine:'crm',note:'typed in CRM',approved_by:(fmIsZab()?'Zablon':((currentUser&&currentUser.name)||'Mike')),last_in_id:Date.now()}]);
-    delete fmTexts[fmSel]; showToast(fmPaused?'Saved. It sends after the pause ends.':'Saved. Your Mac will send it shortly.','success');
+    delete fmTexts[fmSel]; if(r.l.reply_unread) await fmMarkRead(r); showToast(fmPaused?'Saved. It sends after the pause ends.':'Saved. Your Mac will send it shortly.','success');
   }catch(e){ showToast('Not sent: '+String((e&&e.message)||e).slice(0,120),'error'); }
   await fmLoad(); fmBusy=false; if(activeSection==='fbmsg') renderFbMsg(); fbrLoad();
 }
@@ -11843,7 +11853,6 @@ async function mpOpen(id,keepScroll){
   mpDetailId=id;
   var msgs=[]; try{ msgs=await sbFetch('mp_messages?select=direction,body,seen_at&listing_id=eq.'+encodeURIComponent(l.listing_id)+'&order=id.asc'); }catch(e){}
   var ob=null; try{ var orows=await sbFetch('mp_outbox?select=status,error,created_at&listing_id=eq.'+encodeURIComponent(l.listing_id)+'&order=id.desc&limit=1'); ob=orows&&orows[0]; }catch(e){}
-  if(l.reply_unread){ l.reply_unread=false; sbFetch('mp_listings?id=eq.'+id,'PATCH',{reply_unread:false}).catch(function(){}); mpRefresh(); }
   var imgs=(l.images&&l.images.length)?l.images:(l.image_url?[l.image_url]:[]);
   var old=document.getElementById('mp-detail'); var sc=old?old.querySelector('.mpd-body').scrollTop:0; if(old) old.remove();
   var el=document.createElement('div'); el.id='mp-detail';
