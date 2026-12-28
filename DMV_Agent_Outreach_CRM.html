@@ -874,7 +874,7 @@
 <div id="ask-root"></div>
 <div id="toast" class="toast"></div>
 
-<script src="deal-template.js?v=10"></script>
+<script src="deal-template.js?v=11"></script>
 <script>
 const SHEET_ID = "1x7Vh___fW_rLXhXWPTE8-jBkXb7nDlPycm4_JYB5MsY";
 const SHEET_URL = `https://docs.google.com/spreadsheets/d/${SHEET_ID}/edit`;
@@ -5127,6 +5127,9 @@ async function dispoSaveDeal(){
     if(dispoDraft.id){ await crmPropUpdate(dispoDraft); var idx=(crmProps||[]).findIndex(function(p){return +p.id===+dispoDraft.id;}); if(idx>=0) crmProps[idx]=JSON.parse(JSON.stringify(dispoDraft)); }
     else { var saved=await crmPropInsert(dispoDraft); if(saved){ dispoDraft.id=saved.id; dispoDraft.shareToken=saved.shareToken; (crmProps=crmProps||[]).unshift(saved); } }
     showToast('Deal saved — link ready','success');
+    // The buyer page is live as soon as the deal is saved, so warn about a house number typed elsewhere.
+    var em2=dispoDraft.email||{};
+    if(num && !dispoShows(em2.publicAddress,num) && [dispoDraft.description,dispoDraft.notes,dispoDraft.comps,dispoDraft.basement,em2.rehab,em2.highlights,em2.compNote,em2.headline,em2.cityState].concat((em2.comps||[]).map(function(c){ return c&&c.addr; })).some(function(t){ return new RegExp('\\b'+num+'\\b').test(String(t||'')); })) showToast('Warning: your text shows house number '+num+'. Buyers can see it.','error');
     var dealsEl=document.getElementById('dp-deals'); if(dealsEl) dealsEl.innerHTML=dispoDealsHTML();
     if(btn){ btn.disabled=false; btn.textContent='💾 Update Deal'; }
     dispoShowLink(dispoDraft.id);
@@ -5147,7 +5150,7 @@ function dispoShowLink(id){
     +'</div></div>';
 }
 function dispoMessageText(p){
-  var lines=[]; var shown=((p.email||{}).publicAddress||DealTemplate.cityOf(p.address)).trim(); lines.push('🏠 New deal'+(shown?' — '+shown:''));
+  var lines=[]; var shown=DealTemplate.fields(p).addr||DealTemplate.cityOf(p.address); lines.push('🏠 New deal'+(shown?' — '+shown:''));
   var bits=[]; if(p.price) bits.push(p.price.trim()); var spec=[];
   if(p.beds) spec.push(p.beds.trim()+'bd'); if(p.baths) spec.push(p.baths.trim()+'ba'); if(p.sqft) spec.push(p.sqft.trim()+'sqft');
   if(spec.length) bits.push(spec.join('/')); if(bits.length) lines.push(bits.join(' · '));
@@ -5536,7 +5539,7 @@ function dispoEmailFieldsHTML(d){
   var em=d.email||{}, comps=em.comps||[];
   var f=function(k,label,ph,full){ return '<div class="form-field'+(full?' full':'')+'"><label class="form-label">'+label+'</label><input id="dp-em-'+k+'" class="form-input" placeholder="'+ph+'" value="'+esc(em[k]||'')+'"></div>'; };
   var h='<div class="form-field full" style="border-top:2px solid var(--border);margin-top:8px;padding-top:14px"><label class="form-label">&#9993;&#65039; Buyer email <span style="font-weight:400;color:var(--text3)">(price, ARV, beds, photos come from the fields above)</span></label></div>'
-    + f('publicAddress','Address as buyers see it','e.g. 21xxx Saratoga Dr, Lexington Park, MD 20653',true)
+    + f('publicAddress','Address as buyers see it','Blank = the Address above, last 2 digits hidden',true)
     + f('headline','Headline','Light Rehab Investment Opportunity') + f('rehab','Rehab level','Light')
     + f('cityState','Big title (blank = city, state)','')
     + '<div class="form-field full"><label class="form-label">Deal highlights <span style="font-weight:400;color:var(--text3)">(one per line, blank = none)</span></label><textarea id="dp-em-highlights" class="form-input" rows="3">'+esc(em.highlights||'')+'</textarea></div>'
@@ -5563,17 +5566,29 @@ async function dispoEmailCall(body){
   if(!j.ok) throw new Error(j.detail||j.message||('Failed ('+r.status+')'));
   return j;
 }
+// An app left open keeps the old email design in memory, so load the newest one before every send.
+function dispoFreshTemplate(){
+  return new Promise(function(ok,no){
+    var s=document.createElement('script'); s.src='deal-template.js?t='+Date.now();
+    s.onload=function(){ s.remove(); ok(); };
+    s.onerror=function(){ s.remove(); no(new Error('Could not load the newest email design. Check your internet and try again. Nothing was sent.')); };
+    document.head.appendChild(s);
+  });
+}
 // Saves first so the email, the buyer page and the link all match what is on screen.
 async function dispoEmailPayload(){
   if(!(await dispoSaveDeal()) || !dispoDraft.id) return null;
-  var p=crmPropById(dispoDraft.id)||dispoDraft;
+  await dispoFreshTemplate();
+  return dispoBuildEmail(crmPropById(dispoDraft.id)||dispoDraft);
+}
+function dispoBuildEmail(p, subject){
   var num=dispoHouseNo(p.address), em=p.email||{};
   if(num && !dispoShows(em.publicAddress,num)){
-    var seen=[p.description,p.notes,p.comps,em.highlights,em.compNote,em.headline,em.cityState,em.subject,em.preview];
+    var seen=[p.description,p.notes,p.comps,p.basement,em.rehab,em.highlights,em.compNote,em.headline,em.cityState,em.subject,em.preview,subject].concat((em.comps||[]).map(function(c){ return c&&c.addr; }));
     if(seen.some(function(t){ return new RegExp('\\b'+num+'\\b').test(String(t||'')); })){ showToast('Your text still shows house number '+num+'. Remove it, then try again.','error'); return null; }
   }
   if(!p.shareToken){ showToast('This deal has no buyer link yet — press Refresh under Saved Deals','error'); return null; }
-  return {property_id:dispoDraft.id, subject:DealTemplate.subject(p), html:DealTemplate.email(p, propShareUrl(dispoDraft.id))};
+  return {property_id:p.id, subject:subject||DealTemplate.subject(p), html:DealTemplate.email(p, propShareUrl(p.id))};
 }
 async function dispoEmailBusy(id, fn){
   var b=document.getElementById(id); if(b) b.disabled=true;
@@ -5592,10 +5607,63 @@ function dispoEmailSend(){ return dispoEmailBusy('dp-sendbtn', async function(){
   if(!confirm((c.last_sent?'⚠️ You ALREADY emailed this deal on '+new Date(c.last_sent).toLocaleString()+'. This sends it to everyone AGAIN.\n\n':'')+'Send "'+p.subject+'" NOW to up to '+c.count.toLocaleString()+' people tagged "'+c.tag+'"?\n\nThis cannot be undone.')) return;
   var j=await dispoEmailCall(Object.assign({action:'send',expect_count:c.count,resend:!!c.last_sent},p));
   alert('Sent to GoHighLevel for up to '+j.count.toLocaleString()+' buyers. Check Campaigns in GoHighLevel for results.');
+  crmOffersFetch();
 }); }
-var crmOffers=null;
+// Both resend buttons: newest design, test to yourself first, then confirm the count.
+async function dispoResendPrep(id, subjectStart){
+  await dispoFreshTemplate();
+  var deal=crmPropById(id); if(!deal) return null;
+  var subject=prompt('Subject for this email:', subjectStart+DealTemplate.subject(deal)); if(subject===null) return null;
+  var p=dispoBuildEmail(deal, subject.trim()); if(!p) return null;
+  if((await dispoEmailCall(Object.assign({action:'tested'},p))).tested) return p;
+  var to=(authSession&&authSession.user&&authSession.user.email)||'';
+  if(!confirm('First look at it yourself.\n\nSend a test to '+to+'?')) return null;
+  await dispoEmailCall(Object.assign({action:'test',to:to},p));
+  alert('Test sent to '+to+'. Check it, then press the same button again and keep the same subject.'); return null;
+}
+// Same deal to EVERY buyer again, for a price change or other news.
+async function dispoResendAll(id){
+  try{
+    var p=await dispoResendPrep(id,'Updated: '); if(!p) return;
+    var c=await dispoEmailCall({action:'count',property_id:p.property_id});
+    if(!confirm('Send "'+p.subject+'" NOW to EVERYONE (up to '+c.count.toLocaleString()+' buyers) again?\n\nThis cannot be undone.')) return;
+    var j=await dispoEmailCall(Object.assign({action:'send',expect_count:c.count,resend:true},p));
+    alert('Sent to GoHighLevel for up to '+j.count.toLocaleString()+' buyers.');
+    crmOffersFetch();
+  }catch(e){ alert(e.message); }
+}
+// Only to people who got this deal's last email and did not open that email.
+var dispoChecking=false;
+async function dispoResendUnopened(id){
+  if(dispoChecking) return;
+  dispoChecking=true;
+  try{
+    var p=await dispoResendPrep(id,'Still available: '); if(!p) return;
+    showToast('Checking who opened. This can take a few minutes, keep this open.','success');
+    var i=await dispoEmailCall({action:'unopened_check',property_id:p.property_id,fresh:true});
+    for(var n=0; !i.done && n<60; n++){
+      showToast('Still checking who opened… '+i.left.toLocaleString()+' left','success');
+      i=await dispoEmailCall({action:'unopened_check',property_id:p.property_id});
+    }
+    if(!i.done) throw new Error('The check is taking too long. Press the button again to continue.');
+    if(!confirm('Send "'+p.subject+'" NOW to '+i.count.toLocaleString()+' buyers who did not open it?\n\nOf '+i.total.toLocaleString()+' who got it on '+new Date(i.sent_at).toLocaleDateString()+', '+i.opened.toLocaleString()+' opened it. Opted-out and bad addresses are left out.\n\nThis cannot be undone.')) return;
+    var j=await dispoEmailCall(Object.assign({action:'resend_unopened',expect_count:i.count},p));
+    alert('Sent to '+j.count.toLocaleString()+' buyers who had not opened.');
+    crmOffersFetch();
+  }catch(e){ alert(e.message); }
+  finally{ dispoChecking=false; }
+}
+function dispoSentHTML(id){
+  var list=(crmSends||[]).filter(function(x){ return +x.property_id===+id && x.kind==='send'; });
+  if(!list.length) return '<div style="font-size:12px;color:var(--text4);margin-top:4px">Not emailed yet</div>';
+  return list.map(function(x){ var re=String(x.content_hash||'').indexOf('unopened:')===0, again=String(x.content_hash||'').indexOf(':')===64;
+    return '<div style="font-size:12px;font-weight:700;color:#15803d;margin-top:4px">&#9989; '+(x.recipient_count==null?'Not confirmed, check GoHighLevel: ':'')+(re?'Sent to unopened':again?'Resent to all':'Emailed')+' '+new Date(x.created_at).toLocaleDateString()+(x.recipient_count?' to '+(+x.recipient_count).toLocaleString():'')+'</div>'; }).join('')
+    +(isOwner()?'<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px"><button class="btn btn-secondary btn-sm" onclick="dispoResendAll('+(+id)+')">&#128257; Resend to everyone</button><button class="btn btn-secondary btn-sm" onclick="dispoResendUnopened('+(+id)+')">&#128232; Send to unopened</button></div>':'');
+}
+var crmOffers=null, crmSends=null;
 async function crmOffersFetch(){
   try{ crmOffers=await sbFetch('crm_deal_offers?select=*&order=created_at.desc&limit=500')||[]; }catch(e){ crmOffers=[]; }
+  try{ crmSends=await sbFetch('crm_deal_sends?select=property_id,kind,created_at,recipient_count,content_hash&kind=eq.send&order=created_at.asc&limit=1000')||[]; }catch(e){ crmSends=null; }
   var el=document.getElementById('dp-deals'); if(el) el.innerHTML=dispoDealsHTML();
 }
 function dispoOffersHTML(id){
@@ -5616,6 +5684,7 @@ function dispoDealsHTML(){
         +'<div class="dp-deal-addr">'+esc(p.address||'(no address)')+'</div>'
         +'<div class="dp-deal-meta">'+(p.price?'<b>'+esc(p.price)+'</b>':'')+(spec.length?' &middot; '+esc(spec.join('/')):'')+(p.photos&&p.photos.length?' &middot; '+p.photos.length+' 📷':'')+'</div>'
         +((p.sourceType||p.contactName)?'<div class="dp-deal-meta" style="margin-top:3px">'+(p.sourceType?'<span class="lt-chip" style="color:#3730a3;background:#e0e7ff">'+esc(p.sourceType)+'</span> ':'')+(p.contactName?'<span style="color:var(--text3)">'+esc(p.contactName)+'</span>':'')+'</div>':'')
+        +(crmSends?dispoSentHTML(p.id):'')
         +dispoOffersHTML(p.id)
         +'<div class="dp-deal-acts">'
           +'<button class="btn btn-primary btn-sm" onclick="dispoCopyLink('+p.id+')">📋 Link</button>'

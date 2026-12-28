@@ -39,8 +39,14 @@
     if(parts.length<2) return '';
     return parts.filter(function(x){return !/[\d#]/.test(x) && !STREET.test(x);}).slice(-2).join(', ');
   }
+  // The buyer box wins. Blank = the Address box, with the last two digits of the house number hidden (2404 -> 24xx).
+  function shownAddress(p){
+    var typed=String((p.email||{}).publicAddress||'').trim(); if(typed) return typed;
+    var a=String(p.address||'').trim(); if(!/^\d/.test(a)) return '';
+    return a.replace(/^(\d+)[A-Za-z]?(?![0-9A-Za-z])(\s*-\s*\d+[A-Za-z]?(?![0-9A-Za-z]))?/, function(all,n){ return n.slice(0,-2)+'xx'; });
+  }
   function fields(p){
-    var e=p.email||{}, addr=String(e.publicAddress||'').trim(), parts=addr.split(',').map(function(s){return s.trim();}).filter(Boolean);
+    var e=p.email||{}, addr=shownAddress(p), parts=addr.split(',').map(function(s){return s.trim();}).filter(Boolean);
     var city=String(e.cityState||'').trim() || cityOf(addr||p.address) || (parts[0]||'');
     var comps=(e.comps||[]).filter(function(c){ return c && (c.addr||c.price); });
     var hl=String(e.highlights||'').split('\n').map(function(s){return s.trim();}).filter(Boolean);
@@ -107,15 +113,27 @@
   function about(p){ return hasText(p.description) ? row(heading('PROPERTY DETAILS')+'<div style="margin-top:12px;white-space:pre-line;">'+prose(p.description)+'</div>',TEXT) : ''; }
   function compDetails(p,f){
     var b=compsBlock(f);
+    if(!f.comps.length && f.compNote) b+=row('<div style="font-size:13px;color:#6b7482;font-style:italic;line-height:1.5;">'+esc(f.compNote)+'</div>');
     if(hasText(p.comps)) b+=row((f.comps.length?'':heading('COMPARABLE SALES'))+'<div style="margin-top:12px;white-space:pre-line;">'+prose(p.comps)+'</div>',TEXT);
     var shots=(p.compsPhotos||[]).map(url).filter(Boolean);
     if(shots.length) b+=row((f.comps.length||hasText(p.comps)?'':heading('COMPARABLE SALES')+'<div style="height:12px;line-height:12px;font-size:0;">&nbsp;</div>')+shots.map(function(u){ return '<a href="'+u+'" target="_blank"><img src="'+u+'" alt="Comp, tap to open full size" width="536" style="display:block;width:100%;max-width:536px;height:auto;border:0;border-radius:6px;margin-bottom:8px;"></a>'; }).join(''));
     if(hasText(p.notes)) b+=row(heading('DEAL NOTES')+'<div style="margin-top:12px;white-space:pre-line;">'+prose(p.notes)+'</div>',TEXT);
     return b;
   }
+  // Every uploaded photo, shown in the email itself (no tap needed to see them).
+  function gallery(p){
+    var list=(p.photos||[]).map(url).filter(function(u){ return u && u!==url(p.headerPhoto); });
+    if(!list.length) return '';
+    var rows='';
+    for(var i=0;i<list.length;i+=2){
+      rows+='<tr>'+[list[i],list[i+1]].filter(Boolean).map(function(u){
+        return '<td '+(list[i+1]?'width="50%"':'colspan="2"')+' valign="top" style="padding:0 4px 8px;"><a href="'+u+'" target="_blank"><img src="'+u+'" alt="Property photo" width="'+(list[i+1]?260:528)+'" style="display:block;width:100%;height:auto;border:0;border-radius:6px;"></a></td>'; }).join('')+'</tr>';
+    }
+    return row(heading('PHOTOS')+'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-top:12px;">'+rows+'</table>');
+  }
   function email(p, link){
     var f=fields(p), pics=url(p.photosLink)||url(link), offer=url(link)?url(link)+'#offer':'mailto:'+MAIL+'?subject='+encodeURIComponent('Offer on '+f.name);
-    var head=top(p,f), b=head+about(p)+(pics?bigButton(pics,'CLICK HERE FOR MORE PICTURES'):'')+compDetails(p,f);
+    var head=top(p,f), b=head+about(p)+gallery(p)+(pics?bigButton(pics,'CLICK HERE FOR MORE PICTURES'):'')+compDetails(p,f);
     b+=gap(f,p,b!==head)+'<tr><td align="center" bgcolor="#22345f" style="background:#22345f;padding:36px 24px 32px;'+F+'">'
       +'<div style="color:#ffffff;'+G+'font-size:24px;">Interested in this deal?</div>'
       +'<div style="color:#c8d2e2;font-size:14px;margin:8px 0 22px;">'+(f.price?'Asking '+esc(f.price)+'. ':'')+'Serious buyers only.</div>'
