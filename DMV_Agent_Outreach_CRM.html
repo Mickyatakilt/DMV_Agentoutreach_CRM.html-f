@@ -3786,7 +3786,7 @@ function openDealCheckEditModal(id){
         + '<div class="form-field"><label class="form-label">Beds</label><input id="dc-beds" class="form-input" value="'+esc(d.beds)+'" placeholder="3"></div>'
         + '<div class="form-field"><label class="form-label">Baths</label><input id="dc-baths" class="form-input" value="'+esc(d.baths)+'" placeholder="2"></div>'
       + '</div>'
-      + '<div style="margin:4px 0 10px"><button type="button" class="btn btn-secondary btn-sm" onclick="openDealCheckPropwire()">&#128270; Look up on Propwire</button></div>'
+      + '<div style="margin:4px 0 10px"><button type="button" class="btn btn-secondary btn-sm" onclick="openDealCheckPropwire()">&#128270; Look up on Propwire</button> <button type="button" class="btn btn-secondary btn-sm" onclick="openDealCheckPropstream()">&#128270; PropStream</button></div>'
       + '<div class="form-field"><label class="form-label">Owner Name</label><input id="dc-owner" class="form-input" value="'+esc(d.ownerName)+'"></div>'
       + '<div class="form-field"><label class="form-label">Owner Mailing Address</label><input id="dc-ownermail" class="form-input" value="'+esc(d.ownerMailingAddress)+'"></div>'
       + '<div class="form-field"><label class="form-label">Comps</label><textarea id="dc-comps" class="form-input" rows="4" placeholder="Paste what you see on Propwire\'s Comps tab">'+esc(d.comps)+'</textarea></div>'
@@ -3798,6 +3798,7 @@ function openDealCheckEditModal(id){
     + '</div></div></div>';
 }
 function openDealCheckPropwire(){ propwireLookup(document.getElementById('dc-address').value); }
+function openDealCheckPropstream(){ propstreamLookup(document.getElementById('dc-address').value); }
 function dcReadForm(){
   return {
     address:(document.getElementById('dc-address').value||'').trim(),
@@ -11335,6 +11336,7 @@ function rvRowHTML(it){
   var hasRealOwner = ownerNmRaw && !/^(D4D Lead —|Name Not Available|⭐ ESTATE — )/i.test(ownerNmRaw) && ownerNmRaw.toUpperCase() !== String(title).toUpperCase();
   var propwireBtn = (isD4D && !hasRealOwner && l.address)
     ? '<button class="btn btn-sm" onclick="openPropwire('+l.id+')" title="Look up the owner on Propwire (free) — opens the property in a new tab" style="margin-right:6px;background:#ecfeff;color:#0e7490;border:1px solid #67e8f9;font-weight:700">&#128100; Find Owner</button>'
+      +'<button class="btn btn-sm" onclick="openPropstream('+l.id+')" title="Copies the address and opens PropStream (owner name, skip trace)" style="margin-right:6px;background:#eff6ff;color:#1d4ed8;border:1px solid #93c5fd;font-weight:700">PropStream</button>'
     : '';
   // ✉️ Send Mail — queue any D4D lead for a direct-mail postcard/letter (parallel outreach, not
   // just a no-owner fallback). Moves it out of this list into the ✉️ Send Mail sub-tab in D4D.
@@ -11722,26 +11724,37 @@ function renderD4DMailTabHTML(){
 function d4dRefreshTab(){ if(activeSection==='d4d') renderD4DSection(); else if(activeSection==='outreach' && activeTab==='review') renderReviewTab(); }
 // Open a property in Propwire (free owner lookup) for a D4D lead that has no owner name yet.
 // Look up on Propwire: Propwire can't be pre-filled from a link, so copy the address and open it -- just paste (Cmd/Ctrl+V).
-function propwireLookup(addr, ev){
+function propwireLookup(addr, ev){ siteLookup(addr, ev, 'Propwire', 'https://propwire.com/'); }
+// PropStream works the same way: no bot (their terms ban it), just copy the address and open the site.
+function propstreamLookup(addr, ev){ siteLookup(addr, ev, 'PropStream', 'https://app.propstream.com/'); }
+function siteLookup(addr, ev, site, url){
   if(ev){ ev.preventDefault(); ev.stopPropagation(); }
   addr=(addr||'').trim();
   if(!addr){ showToast('No address to look up','error'); return; }
-  var done=function(){ showToast('Address copied \u2014 paste it into Propwire (Cmd/Ctrl+V)','success'); };
+  var done=function(){ showToast('Address copied \u2014 paste it into '+site+' (Cmd/Ctrl+V)','success'); };
   try{ navigator.clipboard.writeText(addr).then(done,function(){ showToast('Could not copy: '+addr,'error'); }); }
   catch(e){ showToast('Could not copy: '+addr,'error'); }
-  window.open('https://propwire.com/','_blank');
+  window.open(url,'_blank');
 }
 function pwLink(addr){
   addr=(addr||'').trim(); if(!addr) return '';
-  return '<a href="#" data-addr="'+esc(addr)+'" onclick="propwireLookup(this.dataset.addr,event)" class="detail-link" title="Copies the address and opens Propwire">&#128270; Look up on Propwire</a>';
+  return '<a href="#" data-addr="'+esc(addr)+'" onclick="propwireLookup(this.dataset.addr,event)" class="detail-link" title="Copies the address and opens Propwire">&#128270; Look up on Propwire</a>'
+    + ' <span style="color:var(--text3);font-size:11px">&middot;</span> <a href="#" data-addr="'+esc(addr)+'" onclick="propstreamLookup(this.dataset.addr,event)" class="detail-link" title="Copies the address and opens PropStream">PropStream</a>';
 }
 function pwIcon(addr){
   addr=(addr||'').trim(); if(!addr) return '';
-  return '<button type="button" data-addr="'+esc(addr)+'" onclick="propwireLookup(this.dataset.addr,event)" title="Look up on Propwire (copies the address)" style="flex:none;border:1px solid var(--border,#e5e7eb);background:var(--card,#fff);border-radius:6px;padding:1px 5px;font-size:11px;cursor:pointer">&#128270;</button>';
+  return '<button type="button" data-addr="'+esc(addr)+'" onclick="propwireLookup(this.dataset.addr,event)" title="Look up on Propwire (copies the address)" style="flex:none;border:1px solid var(--border,#e5e7eb);background:var(--card,#fff);border-radius:6px;padding:1px 5px;font-size:11px;cursor:pointer">&#128270;</button>'
+    + '<button type="button" data-addr="'+esc(addr)+'" onclick="propstreamLookup(this.dataset.addr,event)" title="Look up on PropStream (copies the address)" style="flex:none;border:1px solid var(--border,#e5e7eb);background:var(--card,#fff);border-radius:6px;padding:1px 5px;font-size:10px;font-weight:800;cursor:pointer">PS</button>';
 }
 function pwBtn(addr){
   addr=(addr||'').trim(); if(!addr) return '';
-  return '<button type="button" class="btn btn-secondary btn-sm" data-addr="'+esc(addr)+'" onclick="propwireLookup(this.dataset.addr,event)" title="Copies the address and opens Propwire">&#128270; Look up on Propwire</button>';
+  return '<button type="button" class="btn btn-secondary btn-sm" data-addr="'+esc(addr)+'" onclick="propwireLookup(this.dataset.addr,event)" title="Copies the address and opens Propwire">&#128270; Look up on Propwire</button>'
+    + ' <button type="button" class="btn btn-secondary btn-sm" data-addr="'+esc(addr)+'" onclick="propstreamLookup(this.dataset.addr,event)" title="Copies the address and opens PropStream">&#128270; PropStream</button>';
+}
+function openPropstream(id){
+  var l=leads.find(function(x){return x.id===id;});
+  if(!l){ showToast('Lead not found','error'); return; }
+  propstreamLookup(l.address||l.name);
 }
 function openPropwire(id){
   var l=leads.find(function(x){return x.id===id;});
