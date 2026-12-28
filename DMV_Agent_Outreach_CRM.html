@@ -10358,7 +10358,7 @@ function fmHead(){
   var tab=function(k,lb){ return '<span class="ib-chip'+(fmTab===k?' on':'')+'" onclick="fmSetTab(\''+k+'\')">'+lb+'</span>'; };
   return '<div class="lt-head"><div><h2>&#128216; FB Messages</h2><div class="ib-chips" style="margin-top:6px">'+tab('chats','Conversations')+tab('sent','Sent messages')+'</div></div></div>';
 }
-function fmSetTab(k){ fmTab=k; if(k==='sent') fmSent=null; renderFbMsg(); }
+function fmSetTab(k){ fmTab=k; if(k==='sent'){ fmSent=null; fmSched=null; fmSentView='sent'; } renderFbMsg(); }
 function fmSentSet(k,v){ if(k==='type') fmSentType=v; else if(k==='by') fmSentBy=v; else fmSentQ=v; fmSentMax=100; fmPick={}; renderFbSent(); if(k==='q'){ var q=document.getElementById('fm-sq'); if(q){ q.focus(); q.setSelectionRange(v.length,v.length); } } }
 function fmPickOne(k,on){ if(on) fmPick[k]=1; else delete fmPick[k]; renderFbSent(); }
 function fmPickAll(on){ fmPick={}; if(on) fmShownKeys.forEach(function(k){ fmPick[k]=1; }); renderFbSent(); }
@@ -10381,9 +10381,53 @@ async function fmSentDelete(one){
   }catch(e){ showToast((done?done+' deleted, the rest were not: ':'Not deleted: ')+String((e&&e.message)||e).slice(0,120),'error'); }
   fmDeleting=false; if(activeSection==='fbmsg'&&fmTab==='sent') renderFbSent();
 }
-function renderFbSent(){
+// ---- Sent messages > Scheduled: what the bots have lined up and when ----
+var fmSentView='sent', fmSched=null, fmSchedErr='';
+async function fmSchedLoad(){
+  try{
+    fmSched=(await sbFetch('rpc/fb_scheduled_followups','POST',{})||[]).map(function(x){
+      var area=x.src==='scrape'&&x.region!=='dmv'&&fmDmvPhone(x.phone);
+      return { type:x.src==='mp'?'mp':((x.region==='dmv'||area)?'dmv':'other'), at:x.due_at, to:x.name||(x.src==='mp'?'Seller':'(no name)'),
+        sub:x.src==='mp'?[x.title,x.location].filter(Boolean).join(' · '):fmPhone(x.phone)+(area?' · DC/MD/VA number':''),
+        what:x.what, body:x.message, held:x.held, l:x.src==='mp'?{url:x.url,thread_url:x.thread_url,location:x.location}:null };
+    }).sort(function(a,b){ return (a.held?1:0)-(b.held?1:0) || new Date(a.at)-new Date(b.at); });
+    fmSchedErr='';
+  }catch(e){ fmSchedErr=String((e&&e.message)||e).slice(0,200); if(fmSched===null) fmSched=[]; }
+}
+function fmViewChips(){
+  return '<div class="ib-chips" style="margin:10px 0 0">'+[['sent','Already sent'],['sched','Scheduled']].map(function(c){ return '<span class="ib-chip'+(fmSentView===c[0]?' on':'')+'" onclick="fmSetView(\''+c[0]+'\')">'+c[1]+'</span>'; }).join('')+'</div>';
+}
+function fmSetView(v){ fmSentView=v; fmPick={}; if(v==='sched') fmSched=null; renderFbSent(); }
+function fmSchedWhen(x){
+  if(x.what==='Waiting for your OK') return 'Not sending yet';
+  if(new Date(x.at)<=new Date()) return x.held?'Would send next':'Sends next';
+  return (x.held?'Would send ':'Sends ')+esc(fmWhen(x.at));
+}
+function renderFbSched(){
   var host=document.getElementById('section-main'); if(!host) return;
-  if(fmSent===null){ host.innerHTML='<div class="lt-wrap">'+fmHead()+'<div style="padding:40px;text-align:center;color:var(--text4);font-size:13px">Loading&hellip;</div></div>'; fmSentLoad().then(function(){ if(activeSection==='fbmsg'&&fmTab==='sent') renderFbSent(); }); return; }
+  var top=fmHead()+fmViewChips();
+  if(fmSched===null){ host.innerHTML='<div class="lt-wrap">'+top+'<div style="padding:40px;text-align:center;color:var(--text4);font-size:13px">Loading&hellip;</div></div>'; fmSchedLoad().then(function(){ if(activeSection==='fbmsg'&&fmTab==='sent'&&fmSentView==='sched') renderFbSched(); }); return; }
+  // Same split as everywhere else: Zablon never sees DC/MD/VA.
+  var rows=fmSched.filter(function(x){ return !fmIsZab() || x.type==='other' || (x.type==='mp'&&fmChatOwner(x.l)==='Zablon'); });
+  var held=rows.filter(function(x){ return x.held; }).length;
+  var cards=rows.map(function(x){
+    var t=FM_TYPES[x.type];
+    return '<div style="border:1px solid var(--border,#e2e8f0);border-radius:10px;padding:10px 12px;margin-bottom:8px;background:var(--card,#fff)">'
+      +'<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;font-size:12px"><span style="background:'+t[1]+';color:'+t[2]+';border-radius:999px;padding:2px 9px;font-weight:700">'+t[0]+'</span><b style="font-size:13px">'+fmSchedWhen(x)+'</b><span style="flex:1"></span>'+(x.l?fbLinkBtn(x.l.url,'Marketplace post')+fbLinkBtn(x.l.thread_url,'Facebook chat'):'')+'</div>'
+      +'<div style="font-size:14px;margin-top:5px"><b>To: '+esc(x.to)+'</b> <span style="color:var(--text3);font-size:12.5px">'+esc(x.sub)+'</span></div>'
+      +'<div style="font-size:12.5px;margin-top:2px">'+esc(x.what)+'</div>'
+      +(x.held?'<div style="margin-top:6px;background:#fef3c7;border:1px solid #fcd34d;color:#92400e;border-radius:8px;padding:5px 9px;font-size:12.5px"><b>On hold:</b> '+esc(x.held)+'. It will not send on its own.</div>':'')
+      +'<div style="font-size:13px;margin-top:6px;white-space:pre-wrap;color:var(--text2)">'+(x.body?esc(x.body):'<i style="color:var(--text3)">The wording is picked when it sends.</i>')+'</div></div>';
+  }).join('');
+  host.innerHTML='<div class="lt-wrap">'+top
+    +(fmSchedErr?'<div style="color:#dc2626;font-weight:700;font-size:13px;margin:6px 0">Could not load: '+esc(fmSchedErr)+'</div>':'')
+    +'<div style="display:flex;gap:8px;align-items:center;margin:10px 0;font-size:13px"><span>'+(rows.length-held)+' scheduled'+(held?', '+held+' on hold':'')+'</span><span style="flex:1"></span><button class="btn btn-secondary btn-sm" onclick="fmSched=null;renderFbSched()">&#8635; Refresh</button></div>'
+    +(cards||(fmSchedErr?'':'<div class="ib-empty">No follow-ups are scheduled right now.</div>'))+'</div>';
+}
+function renderFbSent(){
+  if(fmSentView==='sched'){ renderFbSched(); return; }
+  var host=document.getElementById('section-main'); if(!host) return;
+  if(fmSent===null){ host.innerHTML='<div class="lt-wrap">'+fmHead()+fmViewChips()+'<div style="padding:40px;text-align:center;color:var(--text4);font-size:13px">Loading&hellip;</div></div>'; fmSentLoad().then(function(){ if(activeSection==='fbmsg'&&fmTab==='sent') renderFbSent(); }); return; }
   // Same split as the chats: Zablon never sees DC/MD/VA.
   var mine=fmSent.filter(function(x){ return !fmIsZab() || (x.type==='other') || (x.type==='mp'&&fmChatOwner(x.l)==='Zablon'); });
   var q=fmSentQ.trim().toLowerCase();
@@ -10404,7 +10448,7 @@ function renderFbSent(){
       +'<div style="font-size:12.5px;margin-top:2px">Sent by <b>'+esc(x.by)+'</b> <span style="color:var(--text3)">&middot; '+esc(x.via)+'</span></div>'
       +(x.body?'<div style="font-size:13px;margin-top:6px;white-space:pre-wrap;color:var(--text2)">'+esc(x.body)+'</div>':'')+'</div>';
   }).join('');
-  host.innerHTML='<div class="lt-wrap">'+fmHead()
+  host.innerHTML='<div class="lt-wrap">'+fmHead()+fmViewChips()
     +(fmSentErr?'<div style="color:#dc2626;font-weight:700;font-size:13px;margin:6px 0">Could not load: '+esc(fmSentErr)+'</div>':'')
     +(fmSentNoTexts?'<div style="color:#b45309;font-size:13px;margin:6px 0">No scrape texts could be read for your login.</div>':'')
     +'<div class="ib-chips" style="margin:10px 0">'+chips+'</div>'
