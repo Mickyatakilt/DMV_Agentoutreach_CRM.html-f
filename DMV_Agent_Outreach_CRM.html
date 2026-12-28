@@ -10128,7 +10128,7 @@ async function fbrGo(id){
     setTimeout(function(){ mpOpen(id); fbrItems=fbrItems.filter(function(x){return x.id!==id;}); fbrRender(); },60);
     return;
   }
-  fmSel=id; fmShown='';
+  fmSel=id; fmShown=''; fmTab='chats';
   if(activeSection!=='fbmsg') setSection('fbmsg'); else renderFbMsg();
   fmLoad().then(function(){ fmOpen(id); });
 }
@@ -10217,11 +10217,12 @@ function fmStatus(r){
 function renderFbMsg(){
   var host=document.getElementById('section-main'); if(!host) return;
   if(!fmTimer) fmTimer=setInterval(async function(){
-    if(activeSection!=='fbmsg'||fmBusy) return;
+    if(activeSection!=='fbmsg'||fmBusy||fmTab==='sent') return;
     var a=document.activeElement; if(a&&(a.id==='fm-text'||a.id==='fm-q')) return;
     await fmLoad(); if(activeSection==='fbmsg') renderFbMsg();
   },20000);
-  var head='<div class="lt-head"><div><h2>&#128216; FB Messages</h2><p style="margin:2px 0 0;color:var(--text3);font-size:13px">Every Facebook Marketplace conversation.</p></div></div>';
+  if(fmTab==='sent'){ renderFbSent(); return; }
+  var head=fmHead();
   if(fmRows===null){ host.innerHTML='<div class="lt-wrap">'+head+'<div style="padding:40px;text-align:center;color:var(--text4);font-size:13px">Loading&hellip;</div></div>'; fmLoad().then(function(){ if(activeSection==='fbmsg') renderFbMsg(); }); return; }
   var q=fmQ.trim().toLowerCase();
   var shown=fmRows.filter(function(r){ return fmWho==='all'||fmIsZab()||fmChatOwner(r.l)===fmWho; }).filter(function(r){ return !q || (fmName(r)+' '+(r.l.title||'')+' '+(r.l.location||'')+' '+r.msgs.map(function(m){return m.body;}).join(' ')).toLowerCase().indexOf(q)>=0; });
@@ -10299,6 +10300,117 @@ async function fmDelete(){
   try{ await sbFetch('mp_reply_drafts?listing_id=eq.'+encodeURIComponent(r.l.listing_id)+'&status=in.(draft,approved)','PATCH',{status:'dismissed'}); }
   catch(e){ showToast('Deleted, but a waiting reply could not be cancelled. Check it.','error'); }
   fmSel=0; await fmLoad(); if(activeSection==='fbmsg') renderFbMsg(); fbrLoad(); showToast('Conversation deleted','success');
+}
+// ---- FB Messages > Sent: every message we sent out, who it went to, who sent it, and which job it came from ----
+var fmPick={}, fmShownKeys=[], fmDeleting=false, fmTab='chats', fmSent=null, fmSentErr='', fmSentNoTexts=false, fmSentType='all', fmSentBy='all', fmSentQ='', fmSentMax=100;
+var FM_TYPES={mp:['Marketplace','#dbeafe','#1e40af'],dmv:['DMV Facebook Scrape','#dcfce7','#166534'],other:['Other states Scrape','#ede9fe','#6d28d9']};
+function fmNorm(t){ return String(t||'').replace(/\s+/g,' ').trim(); }
+// Stored names like "auto (4-5 star)" and "Bot (auto)" are both the bot.
+function fmBy(v){ v=String(v||'').trim(); return !v?'Not recorded':(/^(auto|bot)\b|\(auto/i.test(v)?'Bot (automatic)':v); }
+// Older scrape files mix states and carry no region, so a DC/MD/VA area code also counts as DMV.
+function fmDmvPhone(p){ return /^(202|771|227|240|301|410|443|667|276|434|540|571|686|703|757|804|826|948)\d{7}$/.test(String(p||'').replace(/\D/g,'').slice(-10)); }
+function fmPhone(p){ var d=String(p||'').replace(/\D/g,'').slice(-10); return d.length===10?'('+d.slice(0,3)+') '+d.slice(3,6)+'-'+d.slice(6):String(p||''); }
+async function fmSentLoad(){
+  try{
+    var res=await Promise.all([
+      sbFetchAll('fb_bot_queue?select=id,file_id,contact_id,phone,name,message,sent_at,created_by,from_number&status=eq.sent&order=sent_at.desc,id.desc'),
+      sbFetchAll('fb_scrape_files?select=id&region=eq.dmv&order=id'),
+      sbFetchAll('dmv_people?select=phone,name,file_id,followup_sent_at,from_number&followup_sent_at=not.is.null&order=followup_sent_at.desc,phone'),
+      sbFetchAll('mp_outbox?select=id,listing_id,body,sent_at,requested_by&status=eq.sent&order=id.desc'),
+      sbFetchAll('mp_reply_drafts?select=id,listing_id,draft,sent_at,created_at,approved_by,engine&status=eq.sent&order=id.desc'),
+      sbFetchAll('mp_messages?select=id,listing_id,body,seen_at&direction=eq.out&order=id.desc'),
+      sbFetchAll('mp_listings?select=id,listing_id,title,location,seller_name,url,thread_url,phones,auto_text_at,auto_text_status&or=(contacted_at.not.is.null,thread_url.not.is.null,auto_text_status.eq.sent,last_reply_at.not.is.null)&order=id'),
+      sbFetchAll('bot_outbox?select=id,contact_id,name,phone,message,sent_at&status=eq.sent&order=id.desc'),
+      sbFetchAll('fb_sent_hidden?select=key&order=id')
+    ]);
+    var dmv={}; res[1].forEach(function(f){ dmv[f.id]=1; });
+    var out=[], have={};
+    var seen={};
+    res[0].forEach(function(q){
+      var area=!dmv[q.file_id]&&fmDmvPhone(q.phone), type=(dmv[q.file_id]||area)?'dmv':'other';
+      if(q.contact_id) seen[q.contact_id]={type:type,area:area};
+      out.push({key:'q:'+q.id,type:type,at:q.sent_at,to:q.name||'(no name)',sub:fmPhone(q.phone)+(area?' · DC/MD/VA number':''),by:fmBy(q.created_by),via:'Text'+(q.from_number?' from '+fmPhone(q.from_number):''),body:q.message});
+    });
+    // The text bot's answers to people the scrape texted.
+    res[7].forEach(function(b){ var c=seen[b.contact_id]; if(!c) return; out.push({key:'b:'+b.id,type:c.type,at:b.sent_at,to:b.name||'(no name)',sub:fmPhone(b.phone)+(c.area?' · DC/MD/VA number':''),by:'Bot (automatic)',via:'Bot reply text',body:b.message}); });
+    fmSentNoTexts=!res[0].length;
+    res[2].forEach(function(d){ out.push({key:'f:'+d.phone+':'+d.followup_sent_at,type:'dmv',at:d.followup_sent_at,to:d.name||'(no name)',sub:fmPhone(d.phone),by:'Bot (automatic)',via:'Follow-up text'+(d.from_number?' from '+fmPhone(d.from_number):''),body:''}); });
+    var ls={}; res[6].forEach(function(l){ ls[l.listing_id]=l; });
+    // Chats can point at a listing the filter above did not catch.
+    var miss={}; res[3].concat(res[4],res[5]).forEach(function(x){ if(!ls[x.listing_id]) miss[x.listing_id]=1; });
+    var ids=Object.keys(miss);
+    for(var i=0;i<ids.length;i+=100){
+      (await sbFetch('mp_listings?select=id,listing_id,title,location,seller_name,url,thread_url&listing_id=in.('+ids.slice(i,i+100).map(encodeURIComponent).join(',')+')')||[]).forEach(function(l){ ls[l.listing_id]=l; });
+    }
+    function mp(key,lid,at,by,via,body){ var l=ls[lid]||{}; out.push({key:key,type:'mp',at:at,to:l.seller_name||'Seller',sub:[l.title,l.location].filter(Boolean).join(' · '),by:by,via:via,body:body,l:l}); (have[lid]=have[lid]||[]).push(fmNorm(body)); }
+    res[3].forEach(function(o){ mp('o:'+o.id,o.listing_id,o.sent_at,fmBy(o.requested_by),'First message, Biruk\'s Facebook',o.body); });
+    res[4].forEach(function(d){ mp('d:'+d.id,d.listing_id,d.sent_at||d.created_at,fmBy(d.approved_by||(d.engine==='playbook'?'bot':'')),'Reply, Biruk\'s Facebook',d.draft); });
+    // Anything else seen going out in a chat was typed on Facebook itself.
+    res[5].forEach(function(m){ var list=have[m.listing_id]||[], k=list.indexOf(fmNorm(m.body)); if(k>=0){ list.splice(k,1); return; } var l=ls[m.listing_id]||{}; out.push({key:'m:'+m.id,type:'mp',at:m.seen_at,to:l.seller_name||'Seller',sub:[l.title,l.location].filter(Boolean).join(' · '),by:'Not recorded',via:'Seen in the Facebook chat',body:m.body,l:l}); });
+    res[6].forEach(function(l){ if(l.auto_text_status==='sent') out.push({key:'a:'+l.listing_id,type:'mp',at:l.auto_text_at,to:l.seller_name||'Seller',sub:[l.title,l.location].filter(Boolean).join(' · '),by:'Bot (automatic)',via:'Text message',body:'',l:l}); });
+    var hidden={}; res[8].forEach(function(h){ hidden[h.key]=1; });
+    out=out.filter(function(x){ return !hidden[x.key]; });
+    out.sort(function(a,b){ return new Date(b.at||0)-new Date(a.at||0); });
+    fmSent=out; fmPick={}; fmSentErr='';
+  }catch(e){ fmSentErr=String((e&&e.message)||e).slice(0,200); if(fmSent===null) fmSent=[]; }
+}
+function fmHead(){
+  var tab=function(k,lb){ return '<span class="ib-chip'+(fmTab===k?' on':'')+'" onclick="fmSetTab(\''+k+'\')">'+lb+'</span>'; };
+  return '<div class="lt-head"><div><h2>&#128216; FB Messages</h2><div class="ib-chips" style="margin-top:6px">'+tab('chats','Conversations')+tab('sent','Sent messages')+'</div></div></div>';
+}
+function fmSetTab(k){ fmTab=k; if(k==='sent') fmSent=null; renderFbMsg(); }
+function fmSentSet(k,v){ if(k==='type') fmSentType=v; else if(k==='by') fmSentBy=v; else fmSentQ=v; fmSentMax=100; fmPick={}; renderFbSent(); if(k==='q'){ var q=document.getElementById('fm-sq'); if(q){ q.focus(); q.setSelectionRange(v.length,v.length); } } }
+function fmPickOne(k,on){ if(on) fmPick[k]=1; else delete fmPick[k]; renderFbSent(); }
+function fmPickAll(on){ fmPick={}; if(on) fmShownKeys.forEach(function(k){ fmPick[k]=1; }); renderFbSent(); }
+// Delete only hides the row from this list. The send record stays, so the same person is not texted again.
+async function fmSentDelete(one){
+  if(fmDeleting) return;
+  var keys=one?[one]:fmShownKeys.filter(function(k){ return fmPick[k]; });
+  if(!keys.length) return;
+  if(!confirm('Delete '+(keys.length===1?'this message':keys.length+' messages')+' from the Sent list?\n\nIt is removed for the whole team. It does NOT unsend anything.')) return;
+  fmDeleting=true; var done=0;
+  try{
+    var who=(currentUser&&currentUser.name)||'';
+    for(var i=0;i<keys.length;i+=500){
+      var part=keys.slice(i,i+500);
+      await sbFetch('fb_sent_hidden','POST',part.map(function(k){ return {key:k,hidden_by:who}; }));
+      var gone={}; part.forEach(function(k){ gone[k]=1; delete fmPick[k]; });
+      fmSent=(fmSent||[]).filter(function(x){ return !gone[x.key]; }); done+=part.length;
+    }
+    showToast(done===1?'Message deleted':done+' messages deleted','success');
+  }catch(e){ showToast((done?done+' deleted, the rest were not: ':'Not deleted: ')+String((e&&e.message)||e).slice(0,120),'error'); }
+  fmDeleting=false; if(activeSection==='fbmsg'&&fmTab==='sent') renderFbSent();
+}
+function renderFbSent(){
+  var host=document.getElementById('section-main'); if(!host) return;
+  if(fmSent===null){ host.innerHTML='<div class="lt-wrap">'+fmHead()+'<div style="padding:40px;text-align:center;color:var(--text4);font-size:13px">Loading&hellip;</div></div>'; fmSentLoad().then(function(){ if(activeSection==='fbmsg'&&fmTab==='sent') renderFbSent(); }); return; }
+  // Same split as the chats: Zablon never sees DC/MD/VA.
+  var mine=fmSent.filter(function(x){ return !fmIsZab() || (x.type==='other') || (x.type==='mp'&&fmChatOwner(x.l)==='Zablon'); });
+  var q=fmSentQ.trim().toLowerCase();
+  var people=[]; mine.forEach(function(x){ if(people.indexOf(x.by)<0) people.push(x.by); });
+  var found=mine.filter(function(x){ return (fmSentBy==='all'||x.by===fmSentBy) && (!q || (x.to+' '+x.sub+' '+x.via+' '+(x.body||'')).toLowerCase().indexOf(q)>=0); });
+  var count=function(t){ return found.filter(function(x){ return t==='all'||x.type===t; }).length; };
+  var shown=found.filter(function(x){ return fmSentType==='all'||x.type===fmSentType; });
+  var chips=[['all','All'],['mp','Marketplace'],['dmv','DMV Facebook Scrape'],['other','Other states Scrape']].filter(function(c){ return !(fmIsZab()&&c[0]==='dmv'); }).map(function(c){ return '<span class="ib-chip'+(fmSentType===c[0]?' on':'')+'" onclick="fmSentSet(\'type\',\''+c[0]+'\')">'+c[1]+' ('+count(c[0])+')</span>'; }).join('');
+  var sel='<select class="form-input" style="width:auto" onchange="fmSentSet(\'by\',this.value)"><option value="all">Sent by: anyone</option>'+people.map(function(p){ return '<option'+(fmSentBy===p?' selected':'')+' value="'+esc(p)+'">Sent by: '+esc(p)+'</option>'; }).join('')+'</select>';
+  fmShownKeys=shown.slice(0,fmSentMax).map(function(x){ return x.key; });
+  var picked=fmShownKeys.filter(function(k){ return fmPick[k]; }).length;
+  var bar=shown.length?'<div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin-bottom:10px;font-size:13px"><label style="display:flex;gap:6px;align-items:center;cursor:pointer"><input type="checkbox" id="fm-all"'+(picked===fmShownKeys.length?' checked':'')+' onchange="fmPickAll(this.checked)"> Select all '+fmShownKeys.length+' on screen</label>'+(picked?'<button class="btn btn-secondary btn-sm" id="fm-del-sel" style="color:#dc2626" onclick="fmSentDelete()">&#128465; Delete selected ('+picked+')</button>':'')+'</div>':'';
+  var rows=shown.slice(0,fmSentMax).map(function(x){
+    var t=FM_TYPES[x.type];
+    return '<div style="border:1px solid var(--border,#e2e8f0);border-radius:10px;padding:10px 12px;margin-bottom:8px;background:var(--card,#fff)">'
+      +'<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;font-size:12px"><input type="checkbox" class="fm-pick" aria-label="Select message"'+(fmPick[x.key]?' checked':'')+' onchange="fmPickOne(\''+esc(x.key)+'\',this.checked)"><span style="background:'+t[1]+';color:'+t[2]+';border-radius:999px;padding:2px 9px;font-weight:700">'+t[0]+'</span><span style="color:var(--text3)">'+esc(fmWhen(x.at))+'</span><span style="flex:1"></span>'+(x.l?fbLinkBtn(x.l.url,'Marketplace post')+fbLinkBtn(x.l.thread_url,'Facebook chat'):'')+'<button class="btn btn-secondary btn-sm fm-del-one" style="color:#dc2626" title="Delete" onclick="fmSentDelete(\''+esc(x.key)+'\')">&#128465;</button></div>'
+      +'<div style="font-size:14px;margin-top:5px"><b>To: '+esc(x.to)+'</b> <span style="color:var(--text3);font-size:12.5px">'+esc(x.sub)+'</span></div>'
+      +'<div style="font-size:12.5px;margin-top:2px">Sent by <b>'+esc(x.by)+'</b> <span style="color:var(--text3)">&middot; '+esc(x.via)+'</span></div>'
+      +(x.body?'<div style="font-size:13px;margin-top:6px;white-space:pre-wrap;color:var(--text2)">'+esc(x.body)+'</div>':'')+'</div>';
+  }).join('');
+  host.innerHTML='<div class="lt-wrap">'+fmHead()
+    +(fmSentErr?'<div style="color:#dc2626;font-weight:700;font-size:13px;margin:6px 0">Could not load: '+esc(fmSentErr)+'</div>':'')
+    +(fmSentNoTexts?'<div style="color:#b45309;font-size:13px;margin:6px 0">No scrape texts could be read for your login.</div>':'')
+    +'<div class="ib-chips" style="margin:10px 0">'+chips+'</div>'
+    +'<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px"><input class="form-input" id="fm-sq" style="flex:1;min-width:180px" placeholder="Search name, phone or words" value="'+esc(fmSentQ)+'" oninput="fmSentSet(\'q\',this.value)">'+sel+'<button class="btn btn-secondary btn-sm" onclick="fmSent=null;renderFbSent()">&#8635; Refresh</button></div>'
+    +bar+(rows||'<div class="ib-empty">No sent messages.</div>')
+    +(shown.length>fmSentMax?'<button class="btn btn-secondary btn-sm" onclick="fmSentMax+=100;renderFbSent()">Show more ('+(shown.length-fmSentMax)+' left)</button>':'')+'</div>';
 }
 // =================== Assistance (task reminders on every tab) ===================
 var asstView='all', asstNotifs=[], asstNotifDraft={}, asstTasks=[], asstLast=null, asstOpen=false, asstEditing=null, asstUndoT=null, asstDraft=null;
