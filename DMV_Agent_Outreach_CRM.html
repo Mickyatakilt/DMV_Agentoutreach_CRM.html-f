@@ -866,6 +866,13 @@
   .dcw-mbar{display:flex;position:fixed;left:0;right:0;bottom:0;z-index:30;background:var(--surface);border-top:1px solid var(--border);padding:10px 16px calc(10px + env(safe-area-inset-bottom,0px));gap:18px;align-items:center}
   #dcw-root{padding-bottom:84px}
 }
+/* Deal Check breakdown inside the lead/task popup: wide tables scroll inside their card */
+.modal-main-col,.dcr-full,.dcr-full>div,.dcr-full .dcw-card,.dcr-full .dcw-pad{min-width:0;max-width:100%}
+.dcr-full>div>*{flex-shrink:0}
+.dcr-full table{min-width:0}
+.dcr-full .dcw-pad{overflow-x:auto}
+.dcr-badge{display:inline-flex;align-items:center;gap:8px;margin:0 0 14px;background:#16a34a;color:#fff;border:0;border-radius:10px;padding:10px 18px;font:800 15px system-ui,sans-serif;cursor:pointer;box-shadow:0 2px 8px rgba(22,163,74,.35)}
+.dcr-badge:hover{background:#15803d}
 </style>
 </head>
 <body>
@@ -4115,11 +4122,11 @@ function dcwAfterJobs(){
 }
 function dcwPoll(){
   clearTimeout(dcw.poll);
-  if(activeSection!=='dealcheck') return;
+  if(!dcrOn()) return;
   if(!(crmDealCheck||[]).some(dcwActive)) return;
   dcw.poll=setTimeout(async function(){
     await dcwLoadJobs(); dcwAfterJobs();
-    if(activeSection==='dealcheck') dcwPaint(true);
+    if(dcrOn()) dcwPaint(true);
     dcwPoll();
   },5000);
 }
@@ -4151,6 +4158,7 @@ function dcwRows(){
   });
 }
 function dcwPaint(soft){
+  if(dcrFull&&dcrPaintFull(soft)) return;
   var root=document.getElementById('dcw-root'); if(!root) return;
   if(soft&&root.contains(document.activeElement)&&/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) return;
   var rows=dcwRows();
@@ -4381,6 +4389,7 @@ async function dcwWaitReady(){
 }
 // "Comp" button on a lead / task: open Deal Check with the address in the Add Address bar and start comps.
 async function dcCompFromRecord(kind,id){
+  if(document.getElementById('dcr-slot-'+kind+'-'+id)) return dcrRun(kind,id,'web');
   var rec=kind==='lead'?leads.find(function(x){return x.id===id;}):jvLeads.find(function(x){return x.id===id;});
   var addr=rec?String((kind==='lead'?rec.address:(rec.location||rec.address))||'').trim():'';
   if(!dcwValidAddr(addr)){ showToast('Could not capture an address for this '+(kind==='lead'?'lead':'task')+'. Add the full address (street, city, state ZIP) first.','error'); return; }
@@ -4513,9 +4522,11 @@ var mlsDc={jobs:{},loading:{},form:{},timer:null,banner:''};
 function mlsKey(a){ return dcwKey(a); }
 async function mlsDcLoad(d,quiet){
   var k=mlsKey(d.address); if(mlsDc.loading[k]) return; mlsDc.loading[k]=true;
-  try{ var rows=await sbFetch('mls_comp_jobs?select=id,status,result_json,error,created_at,finished_at,mls_number&address=eq.'+encodeURIComponent(d.address)+'&order=created_at.desc&limit=1'); mlsDc.jobs[k]=(rows&&rows[0])||null; }
+  try{ var rows=await sbFetch('mls_comp_jobs?select=id,status,result_json,error,created_at,finished_at,mls_number&address=eq.'+encodeURIComponent(d.address)+'&order=created_at.desc&limit=10'); var j=(rows&&rows[0])||null;
+    if(dcrFull&&j&&j.status==='failed'){ var good=rows.find(function(x){ return x.status==='done'; }); if(good){ good.lastFail=j.error||'failed'; j=good; } }
+    mlsDc.jobs[k]=j; }
   catch(e){ if(mlsDc.jobs[k]===undefined) mlsDc.jobs[k]=null; }
-  mlsDc.loading[k]=false; mlsDcWatch(); if(activeSection==='dealcheck') dcwPaint(!!quiet);
+  mlsDc.loading[k]=false; mlsDcWatch(); if(dcrOn()) dcwPaint(!!quiet);
 }
 function mlsDcWatch(){
   var any=Object.keys(mlsDc.jobs).some(function(k){ var j=mlsDc.jobs[k]; return j&&(j.status==='queued'||j.status==='running'); });
@@ -4523,7 +4534,7 @@ function mlsDcWatch(){
   if(!any&&mlsDc.timer){ clearInterval(mlsDc.timer); mlsDc.timer=null; }
 }
 async function mlsDcTick(){
-  var d=dcw.sel!=null?crmDealCheckById(dcw.sel):null; if(!d||activeSection!=='dealcheck') return;
+  var d=dcw.sel!=null?crmDealCheckById(dcw.sel):null; if(!d||!dcrOn()) return;
   var j=mlsDc.jobs[mlsKey(d.address)]; if(!j||(j.status!=='queued'&&j.status!=='running')){ mlsDcWatch(); return; }
   mlsDcLoad(d,true);
 }
@@ -4552,12 +4563,12 @@ function dcwMlsCard(d){
   else if(j&&j.status==='done'){
     var R=j.result_json||{};
     head+=(R.arv?'<button class="btn btn-secondary btn-sm" onclick="mlsDcUse('+d.id+')" title="Put this Bright MLS ARV into Your ARV (feeds the offer)">Use this ARV</button> ':'')+'<button class="btn btn-secondary btn-sm" onclick="mlsDcAgain('+d.id+')">Re-run</button>';
-    body=mlsDoneHTML(j);
+    body=(j.lastFail?'<div style="color:#b91c1c;font-size:12.5px;margin-bottom:8px">The newest try failed ('+esc(String(j.lastFail).slice(0,120))+'). Showing the last good result.</div>':'')+mlsDoneHTML(j);
   } else body=mlsDcStartHTML(d,j&&j.status==='failed'?('Last try failed: '+j.error):'');
   return head+'</div><div class="dcw-pad">'+(mlsDc.banner||'')+body+'</div></div>';
 }
-async function mlsDcRefreshBanner(){ try{ var st=await mlsBotStatus(); var h=mlsBannerHTML(st); if(h!==mlsDc.banner){ mlsDc.banner=h; if(activeSection==='dealcheck') dcwPaint(true); } }catch(e){} }
-setInterval(function(){ if(activeSection==='dealcheck') mlsDcRefreshBanner(); },60000); setTimeout(mlsDcRefreshBanner,3000);
+async function mlsDcRefreshBanner(){ try{ var st=await mlsBotStatus(); var h=mlsBannerHTML(st); if(h!==mlsDc.banner){ mlsDc.banner=h; if(dcrOn()) dcwPaint(true); } }catch(e){} }
+setInterval(function(){ if(dcrOn()) mlsDcRefreshBanner(); },60000); setTimeout(mlsDcRefreshBanner,3000);
 function mlsDcAgain(id){ var d=crmDealCheckById(id); if(!d) return; mlsDc.jobs[mlsKey(d.address)]=null; dcwPaint(); }
 function mlsDcUse(id){ var d=crmDealCheckById(id); if(!d) return; var j=mlsDc.jobs[mlsKey(d.address)], v=j&&j.result_json&&j.result_json.arv; if(!v) return; dcwSt(d).your=Math.round(v/1000)*1000; dcwPersist(d); dcwPaint(); showToast('Your ARV set from Bright MLS comps','success'); }
 async function mlsDcRun(id){
@@ -4573,6 +4584,7 @@ async function mlsDcRun(id){
 }
 // "MLS Comp" button on a lead / task: open Deal Check and run Bright MLS comps (no OpenAI comps are started)
 async function dcMlsFromRecord(kind,id){
+  if(document.getElementById('dcr-slot-'+kind+'-'+id)) return dcrRun(kind,id,'mls');
   var rec=kind==='lead'?leads.find(function(x){return x.id===id;}):jvLeads.find(function(x){return x.id===id;});
   var addr=rec?String((kind==='lead'?rec.address:(rec.location||rec.address))||'').trim():'';
   if(!dcwValidAddr(addr)){ showToast('Could not capture an address for this '+(kind==='lead'?'lead':'task')+'. Add the full address (street, city, state ZIP) first.','error'); return; }
@@ -4583,6 +4595,150 @@ async function dcMlsFromRecord(kind,id){
   await mlsDcLoad(d); var j=mlsDc.jobs[mlsKey(d.address)];
   if(j&&(j.status==='queued'||j.status==='running'||j.status==='done')){ showToast(j.status==='done'?'Showing the latest Bright MLS comps. Press Re-run for a fresh search.':'Bright MLS comps already in progress','success'); return; }
   await mlsDcRun(d.id);
+}
+
+// ---------- Deal Check result shown on the lead / task ----------
+// Read-only: finds this property's Deal Check row + finished comp runs (web + Bright MLS) and shows them on the record.
+var dcrCache={}, dcrTimer={};
+var DCR_SFX={street:'st',avenue:'ave',road:'rd',drive:'dr',court:'ct',place:'pl',lane:'ln',boulevard:'blvd',terrace:'ter',circle:'cir',highway:'hwy',parkway:'pkwy',northwest:'nw',northeast:'ne',southwest:'sw',southeast:'se',north:'n',south:'s',east:'e',west:'w'};
+function dcrParts(a){
+  var t=String(a||'').replace(/\b(St|Ave|Rd|Dr|Ct|Ln|Pl)(?=[A-Z][a-z])/g,'$1, ').toLowerCase().replace(/\b(usa|united states)\b/g,' ').replace(/\bwashington\s*,?\s*d\.?\s?c\b\.?/g,'washington dc').replace(/^\s*(\d+)(?=[a-z]{3})/,'$1 ').trim();
+  var zm=t.match(/\b(\d{5})(-\d{4})?[\s,.]*$/), zip=zm?zm[1]:'';
+  if(zm&&zm.index>0) t=t.slice(0,zm.index);
+  var um=t.match(/(?:\b(?:apt|unit|ste|suite)\b\.?|#)\s*#?\s*([a-z0-9-]+)/), unit=um?um[1]:'';
+  if(um) t=t.replace(um[0],' ');
+  var words=function(x){ return x.replace(/\bmaryland\b/g,'md').replace(/\bvirginia$/,'va').replace(/[^a-z0-9]+/g,' ').trim().split(' ').filter(Boolean).map(function(w){ return DCR_SFX[w]||w; }); };
+  var parts=t.split(',').map(function(x){ return x.trim(); }).filter(Boolean);
+  var w=words(parts[0]||''), rest=words(parts.slice(1).join(' '));
+  var num=/^\d/.test(w[0]||'')?w[0]:''; w=w.slice(1);
+  var state='', last=(rest.length?rest:w).slice(-1)[0];
+  if(/^(md|va|dc|pa|wv|de|nc|sc|tx|ga|ky|fl|oh|nj|ny)$/.test(last||'')){ state=last; (rest.length?rest:w).pop(); }
+  // street = name words up to the street type; direction and city are kept apart
+  var sfx=/^(st|ave|rd|dr|ct|pl|ln|blvd|ter|cir|hwy|pkwy|way)$/, dirs=/^(n|s|e|w|ne|nw|se|sw)$/, i, cut=-1;
+  for(i=1;i<w.length;i++) if(sfx.test(w[i])){ cut=i; break; }
+  var name=cut<0?w:w.slice(0,cut), type=cut<0?'':w[cut], tail=cut<0?[]:w.slice(cut+1), dir='';
+  if(tail.length&&dirs.test(tail[0])) dir=tail.shift();
+  if(!dir&&name.length>1&&dirs.test(name[name.length-1])) dir=name.pop();
+  if(!dir&&name.length>1&&dirs.test(name[0])) dir=name.shift();
+  return {num:num, name:name.join(''), type:type, dir:dir, unit:unit, city:tail.concat(rest).join(''), state:state, zip:zip};
+}
+// Same property = same house number, street name, direction and unit; ZIP (or else state and town) must not disagree.
+function dcrSame(a,b){
+  var x=dcrParts(a), y=dcrParts(b);
+  if(!x.num||x.num!==y.num||!x.name||x.name!==y.name||x.unit!==y.unit) return false;
+  if(x.type&&y.type&&x.type!==y.type) return false;
+  if(x.dir&&y.dir&&x.dir!==y.dir) return false;
+  if(x.zip&&y.zip) return x.zip===y.zip;
+  if(x.state&&y.state&&x.state!==y.state) return false;
+  return !x.city||!y.city||x.city.indexOf(y.city)===0||y.city.indexOf(x.city)===0;
+}
+function dcrRec(kind,id){ return (kind==='lead'?leads:jvLeads).find(function(x){ return x.id===id; }); }
+function dcrAddr(kind,r){ return String((r&&(kind==='lead'?r.address:(r.location||r.address)))||'').trim(); }
+function dcrSlotHTML(kind,id){ return '<div id="dcr-slot-'+kind+'-'+id+'">'+(dcrCache[kind+':'+id]||'')+'</div><div id="dcr-full-'+kind+'-'+id+'" class="dcr-full"></div>'; }
+function dcrPut(kind,id,html){ dcrCache[kind+':'+id]=html; var el=document.getElementById('dcr-slot-'+kind+'-'+id); if(el) el.innerHTML=html; }
+var dcrPolls={};
+async function dcrJobs(table,cols,num,addr){
+  var light=await sbFetch(table+'?select=id,address,status,created_at&address=ilike.'+encodeURIComponent(num+'*')+'&order=created_at.desc&limit=500');
+  var hit=(light||[]).filter(function(j){ return dcrSame(j.address,addr); });
+  var pick=hit.slice(0,3), ok=hit.find(function(j){ return j.status==='done'; });
+  if(ok&&pick.indexOf(ok)<0) pick.push(ok);
+  if(!pick.length) return [];
+  return (await sbFetch(table+'?select='+cols+'&id=in.('+pick.map(function(j){ return j.id; }).join(',')+')&order=created_at.desc'))||[];
+}
+async function dcrMount(kind,id){
+  var rec=dcrRec(kind,id), addr=dcrAddr(kind,rec), k=kind+':'+id, num=dcrParts(addr).num;
+  clearTimeout(dcrTimer[k]);
+  if(!rec||!num||!dcrParts(addr).name){ dcrPut(kind,id,''); return; }
+  try{
+    var rows=((await sbFetch(DC_PATH+'?select=*&address=ilike.'+encodeURIComponent(num+'*')+'&order=id.desc&limit=200'))||[]).map(dcFromDb);
+    var d=rows.filter(function(x){ return dcrSame(x.address,addr)||(kind==='lead'&&(x.dealState||{}).leadId===id&&dcrParts(x.address).num===num); })[0]||null;
+    var cols='id,address,status,result_json,error,created_at,finished_at,requested_by';
+    var got=await Promise.all([dcrJobs('crm_comp_jobs',cols+',extra',num,addr), dcrJobs('mls_comp_jobs',cols,num,addr)]);
+    var web=got[0], mls=got[1];
+    dcrPut(kind,id,dcrHTML(kind,id,d,web,mls));
+    if(dcrFull&&dcrFull.kind===kind&&dcrFull.id===id) dcrPaintFull(true);
+    var busy=web.concat(mls).some(function(j){ return j.status==='queued'||j.status==='running'; });
+    dcrPolls[k]=busy?(dcrPolls[k]||0)+1:0;
+    if(busy&&dcrPolls[k]<100) dcrTimer[k]=setTimeout(function(){ if(document.getElementById('dcr-slot-'+kind+'-'+id)) dcrMount(kind,id); },6000);
+  }catch(e){ dcrPut(kind,id,'<div style="color:var(--text4);font-size:12px;margin-bottom:10px">Could not check Deal Check. Close and reopen to try again.</div>'); }
+}
+// Only properties that actually have comps get the green button; everything else shows nothing.
+function dcrHTML(kind,id,d,web,mls){
+  var has=function(j){ return j.status==='done'&&j.result_json&&(j.result_json.comps||[]).length; };
+  var pasted=d&&d.dealState&&(d.dealState.mls||[]).length;
+  if(!pasted&&!web.some(has)&&!mls.some(has)) return '';
+  var go=d?'dcrOpen(\''+kind+'\','+id+','+d.id+')':'dcrRun(\''+kind+'\','+id+',\'view\')';
+  return '<button type="button" class="dcr-badge" onclick="'+go+'" title="Show the full Deal Check breakdown">&#10003; Deal Check Provided</button>';
+}
+// ---- full breakdown inside the lead / task popup (same Deal Check cards, no page change) ----
+var dcrFull=null; // {kind,id,dcId}
+function dcrOn(){ return activeSection==='dealcheck'||!!dcrFull; }
+function dcrFullEl(){ return dcrFull?document.getElementById('dcr-full-'+dcrFull.kind+'-'+dcrFull.id):null; }
+function dcrPaintFull(soft){
+  var el=dcrFullEl(); if(!el){ dcrFull=null; return false; }
+  var d=crmDealCheckById(dcrFull.dcId); if(!d){ dcrHide(); return true; }
+  if(soft&&el.contains(document.activeElement)&&/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) return true;
+  var behind=document.getElementById('dcw-root'); if(behind) behind.innerHTML=''; // avoid two copies of the same input ids
+  var sum=document.getElementById('dcr-slot-'+dcrFull.kind+'-'+dcrFull.id); if(sum) sum.style.display='none';
+  dcw.sel=d.id;
+  el.innerHTML='<div style="display:flex;align-items:center;gap:10px;margin-bottom:10px"><b style="font-size:15px">&#128269; Deal Check &middot; full breakdown</b><span style="flex:1"></span><button class="btn btn-secondary btn-sm" onclick="dcrHide()">&#10005; Hide breakdown</button></div>'
+    +'<div style="display:flex;flex-direction:column;gap:14px;margin-bottom:16px'+(dcrFull.kind==='task'?'" class="dcr-task':'')+'">'+dcwMlsCard(d)+dcwCompsCard(d)+dcwRehabCard(d)+dcwDealCard(d)+'</div>';
+  // a Task is already a Task: no "Send to Task" there (it would create a duplicate)
+  if(dcrFull.kind==='task'){ var b=el.querySelector('button[onclick^="dcwSendTask"]'); if(b) b.remove(); }
+  return true;
+}
+async function dcrLoad(){
+  try{
+    var rows=await sbFetch(DC_PATH+'?select=*&order=id.desc&limit=2000');
+    crmDealCheck=(rows||[]).map(dcFromDb);
+  }catch(e){ showToast('Could not load Deal Check. Check your connection and try again.','error'); return false; }
+  await dcwLoadJobs(); return true;
+}
+// after the popup is done, the Deal Check tab reloads for itself instead of showing this copy
+function dcrForget(){ if(activeSection!=='dealcheck'){ crmDealCheck=null; dcw.jobs=null; mlsDc.jobs={}; } }
+function dcrShowFull(kind,id,d){
+  dcrFull={kind:kind,id:id,dcId:d.id};
+  dcw.sel=d.id; dcw.files=[]; dcw.urlsText=null; dcw.rehabRes=null; dcw.closing=null;
+  if(kind==='lead') dcwSt(d).leadId=id; // kept in memory; saved only if something is changed
+  mlsDc.jobs[mlsKey(d.address)]=undefined;
+  dcrPaintFull(); dcwPoll(); mlsDcRefreshBanner();
+}
+async function dcrOpen(kind,id,dcId){
+  if(!(await dcrLoad())) return;
+  var d=crmDealCheckById(dcId);
+  if(!d){ showToast('Could not load the breakdown. Try again.','error'); return; }
+  dcrShowFull(kind,id,d);
+}
+function dcrHide(){
+  if(!dcrFull) return; var k=dcrFull.kind, id=dcrFull.id, el=dcrFullEl(); if(el) el.innerHTML='';
+  var sum=document.getElementById('dcr-slot-'+k+'-'+id); if(sum) sum.style.display='';
+  dcrFull=null; dcrForget(); dcrMount(k,id);
+}
+// Comp / MLS Comp pressed inside the popup: run it and show it right there
+async function dcrRun(kind,id,src){
+  var rec=dcrRec(kind,id), addr=dcrAddr(kind,rec), num=dcrParts(addr).num;
+  if(!num){ showToast('Could not capture an address. Add the full address (street, city, state ZIP) first.','error'); return; }
+  if(!(await dcrLoad())) return;
+  var find=function(a){ return (crmDealCheck||[]).filter(function(x){ return dcrSame(x.address,a)||dcwKey(x.address)===dcwKey(a); }).sort(function(x,y){ return y.id-x.id; })[0]||null; };
+  var d=find(addr), use=d?d.address:addr;
+  if(!d){
+    // no Deal Check entry yet: use the address the earlier comp ran under, so its result is found instead of re-run
+    try{
+      var cols='id,address,status,created_at', got=await Promise.all([dcrJobs('mls_comp_jobs',cols,num,addr), dcrJobs('crm_comp_jobs',cols,num,addr)]);
+      var old=got[0].concat(got[1]).filter(function(j){ return j.status==='done'; })[0];
+      if(old) use=old.address;
+    }catch(e){ showToast('Could not check for earlier comps. Try again.','error'); return; }
+    if(!dcwValidAddr(use)){ showToast('Could not capture an address. Add the full address (street, city, state ZIP) first.','error'); return; }
+  }
+  await dcwAdd(use, kind==='lead'?id:null, true);
+  d=find(use); if(!d) return;
+  dcrShowFull(kind,id,d);
+  var el=dcrFullEl(); if(el) el.scrollIntoView({block:'start',behavior:'smooth'});
+  if(src==='mls'){
+    await mlsDcLoad(d); var j=mlsDc.jobs[mlsKey(d.address)];
+    if(j&&!j.lastFail&&(j.status==='queued'||j.status==='running'||j.status==='done')){ if(j.status==='done') showToast('Showing the latest Bright MLS comps. Press Re-run for a fresh search.','success'); return; }
+    await mlsDcRun(d.id);
+  } else if(src==='web'&&!dcwRes(d)&&!dcwActive(d)) await dcwRun(d);
 }
 
 // ---------- rehab ----------
@@ -4721,7 +4877,7 @@ async function dcwSendTask(id){
   if(!ok){ showToast('Could not save the Task to the cloud. Try again.','error'); return; }
   jvLeads.push(task); saveJV(); s.taskSent=today; dcwPersist(d); dcwPaint(); showToast('Task created with the ARV','success');
 }
-document.addEventListener('keydown',function(e){ if(e.key==='Escape'&&dcw.closing!=null){ dcw.closing=null; if(activeSection==='dealcheck') dcwPaint(); } });
+document.addEventListener('keydown',function(e){ if(e.key==='Escape'&&dcw.closing!=null){ dcw.closing=null; if(dcrOn()) dcwPaint(); } });
 // ===================== end Deal Check v2 =====================
 
 // ===================== Deal Check: listing bookmarklet import (Phases 3+4) =====================
@@ -14288,7 +14444,7 @@ function openAdd(){
   modalLead={id:getNextId(),month:curMonth||dd.months[0]||'',name:'',status:'',phone:'',marketingType:'',reachedBy:'',address:'',offer:'',arv:'',comps:'',notes:'',date:today(),leadSource:dd.sources[0]||'',webLink:'',followUpDate:'',nationwide:(activeTab==='nationwide'?'Yes':''),needsReview:false};
   editMode=true;isNew=true;renderEditModal();
 }
-function closeModal(){document.getElementById('modal-container').innerHTML='';modalLead=null;cmtReplyTo=null;cmtMentionUI=null;}
+function closeModal(){var wasFull=!!dcrFull; dcrFull=null; document.getElementById('modal-container').innerHTML=''; if(wasFull){ if(activeSection==='dealcheck') setTimeout(renderDealCheck,0); else dcrForget(); }modalLead=null;cmtReplyTo=null;cmtMentionUI=null;}
 
 // ===== PHONE LADDER (Leads) =====================================================
 // Several numbers per lead (main + backups from the skip trace). Each number counts its own
@@ -14443,6 +14599,7 @@ function renderDetailModal(){
         <div class="modal-body modal-body-split"><div class="modal-main-col">
           ${isPhoneUI()?ghlSmsSlotHTML('lead',l.id):''}${fuBanner}
           <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px">${statusBadge(l.status)}${l.score?leadScoreBadgeHTML(l.score):''}<span class="month-tag">${l.month}</span>${l.leadSource?'<span style="background:#e0f2fe;color:#0369a1;padding:2px 8px;border-radius:6px;font-size:11px;font-weight:700;border:1px solid #7dd3fc">'+l.leadSource+'</span>':''}</div>
+          ${dcrSlotHTML('lead',l.id)}
           <div class="detail-section"><div class="detail-section-title">Property &amp; Contact</div>
             <div class="detail-grid">
               <div class="detail-item"><span class="detail-label">${isFbLead(l)?'Wholesaler':'Agent'}</span><span class="detail-val">${esc(l.name)||''}</span></div>
@@ -14496,6 +14653,7 @@ function renderDetailModal(){
       </div>
     </div>`;
   nciMount('lead', l.id);
+  dcrMount('lead', l.id);
   mountGhlSms('lead', l.id);
   cmtMount('lead', l.id);
 }
@@ -15358,6 +15516,7 @@ function openJVDetail(id){
   var statuses=getJVStatuses();
   var statusOpts=statuses.map(function(s){return '<option value="'+s+'" '+(l.jvStatus===s?'selected':'')+'>'+s+'</option>';}).join('');
   document.getElementById('modal-container').innerHTML='<div class="modal-overlay" onclick="overlayClick(event)"><div class="modal modal-lead-wide"><div class="modal-header"><div><div class="modal-title">'+esc(l.name||'JV Lead')+'</div><div class="modal-subtitle">'+scoreBadgeHTML(l.score)+' &middot; '+esc(l.location||l.address||'')+sentIndicatorHTML(l)+'</div>'+(l.location?'<div style="margin-top:4px;font-size:12px"><a href="'+buildZillowUrl(l.location)+'" target="_blank" class="detail-link">&#127968; View on Zillow &#8599;</a> <span style="color:var(--text3);font-size:11px">&middot;</span> <a href="'+buildRedfinUrl(l.location)+'" target="_blank" style="color:var(--text3);font-size:12px">Try Redfin</a> <span style="color:var(--text3);font-size:11px">&middot;</span> '+pwLink(l.location)+' '+dcCompLink('task',l.id)+'</div>':'')+'</div><button class="modal-close-btn" onclick="closeModal()">&#10005;</button></div><div class="modal-body modal-body-split"><div class="modal-main-col">'+(isPhoneUI()?ghlSmsSlotHTML('task',l.id):'')
+    +dcrSlotHTML('task',l.id)
     +'<div class="form-section"><div class="detail-grid">'
     +'<div class="detail-item"><span class="detail-label">Phone</span><span class="detail-val">'+(l.phone?'<a href="#" data-phone="'+l.phone+'" data-cid="'+(l.ghlContactId||'')+'" onclick="openGHL(this.dataset.phone,this.dataset.cid,event)" class="detail-link" title="'+(l.ghlContactId?'Open contact in GoHighLevel':'Copy number &amp; open GoHighLevel')+'">'+esc(l.phone)+' &#8599;</a>'+ghlCallBtn(l.ghlContactId):esc(l.phone||''))+(l.location?' <button class="btn btn-secondary btn-sm" style="padding:2px 8px;font-size:11px;margin-left:6px" onclick="crmFindNumber('+l.id+')" title="Find the first wireless number for this address (needs US VPN)">&#128269; Find #</button>':'')+'</span></div>'
     +'<div class="detail-item"><span class="detail-label">Email</span><span class="detail-val">'+(l.contactEmail?'<a href="mailto:'+esc(l.contactEmail)+'" class="detail-link">'+esc(l.contactEmail)+'</a>':'<span style="color:var(--text4)">&#8212;</span>')+'</span></div>'
@@ -15387,6 +15546,7 @@ function openJVDetail(id){
     +renderActivityLog('task', l.id, l.activityLog)
     +'</div>'+cmtPanelHTML('task', l.id)+'</div><div class="modal-footer"><button class="btn btn-danger btn-sm" onclick="deleteJVLead('+l.id+');closeModal()">&#128465; Delete</button>'+(d4dOrigin(l)&&l.d4dStatus!=='mail_queued'&&l.d4dStatus!=='mail_sent' && l.d4dStatus!=='muna'?'<button class="btn btn-sm" onclick="d4dSendMailFromModal(\'task\','+l.id+')" title="Queue this property for a direct-mail postcard/letter — moves it out of Tasks/Follow-Ups into the ✉️ Send Mail tab" style="background:#fdf4ff;color:#a21caf;border:1px solid #e9d5ff;font-weight:700">&#9993; Send Mail</button>':'')+(d4dOrigin(l)&&l.d4dStatus!=='muna'?'<button class="btn btn-sm" onclick="d4dSendMunaFromModal(\'task\','+l.id+')" title="Send this property to Muna — moves it out of Tasks/Follow-Ups into the Send to Muna tab" style="background:#fff7ed;color:#c2410c;border:1px solid #fdba74;font-weight:700">&#10145;&#65039; Send to Muna</button>':'')+'<button class="btn btn-secondary btn-sm" onclick="openScheduleSmsModal(\'task\','+l.id+')">&#128197; Schedule SMS</button><button class="btn btn-secondary btn-sm" onclick="toggleSendToTeamMenu(this,\'task\','+l.id+')">&#128231; Send to Team</button><button class="btn btn-secondary btn-sm" onclick="openSlackLead(\'task\','+l.id+')">&#128172; Slack</button><button class="btn btn-secondary btn-sm" onclick="closeModal()">Close</button><button class="btn btn-primary" onclick="openEditTask('+l.id+')">&#9999;&#65039; Edit</button></div></div></div>';
   nciMount('task', l.id);
+  dcrMount('task', l.id);
   mountGhlSms('task', l.id);
   cmtMount('task', l.id);
 }
