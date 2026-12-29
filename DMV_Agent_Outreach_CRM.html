@@ -11768,13 +11768,15 @@ function d4dBoardColumn(l,rows,stage){
   if(r.text || rows.some(function(q){ return /seller replied/i.test(q.note||''); })) return 'unknown';
   var texted=d4dTexted(l) || rows.some(function(q){ return q.kind!=='handoff'&&q.status==='sent'; });
   if(texted && (stage==='call' || stage==='stopped' || stage==='replied')) return 'call';
+  if(texted && !rows.length && d4dIsHot(l)) return 'call'; // texted by hand, outside the bot
   if(!texted && l.d4dStatus==='hot') return 'unknown'; // the old Hot Leads tab
   return '';
 }
+async function d4dBackToLeads(id){ await d4dSetCategory(id,'clear'); await d4dUnhot(id); }
 async function d4dSetCategory(id,cat){
   if(!cat) return;
   var prev=d4dReplies[id];
-  d4dReplies[id]=Object.assign({},prev,{category:cat,source:'person'});
+  d4dReplies[id]=Object.assign({},prev,{category:cat==='clear'?null:cat,source:'person'});
   var h=document.getElementById('d4dboard-body'); if(h) h.innerHTML=d4dBoardBodyHTML();
   try{
     var r=await fetch(SUPABASE_URL+'/rest/v1/rpc/d4d_set_reply_class',{ method:'POST', headers:{ 'apikey':SUPABASE_KEY, 'Authorization':'Bearer '+sbAuthToken(), 'Content-Type':'application/json' }, body:JSON.stringify({p_lead_id:id,p_category:cat}) });
@@ -11841,7 +11843,7 @@ function d4dBoardCardHTML(x){
     +(r.text?'<div style="font-size:12px;background:var(--surface2,#f1f5f9);border-radius:6px;padding:5px 7px;margin:4px 0">&ldquo;'+esc(String(r.text).slice(0,140))+'&rdquo;</div>':'')
     +nums
     +(l.followUpDate?'<div style="font-size:11px;font-weight:700;color:'+(getFUStatus(l.followUpDate)==='overdue'?'#b91c1c':'#b45309')+';margin-top:3px">Follow up: '+esc(l.followUpDate)+'</div>':'')
-    +'<div style="display:flex;gap:6px;margin-top:6px;justify-content:space-between;align-items:center">'+move+d4dTrashHTML('lead',l.id)+'</div></div>';
+    +'<div style="display:flex;gap:6px;margin-top:6px;justify-content:space-between;align-items:center">'+move+(!d4dTexted(l)&&l.d4dStatus==='hot'?'<button class="btn btn-secondary btn-sm" onclick="event.stopPropagation();d4dBackToLeads('+l.id+')">Back to Leads</button>':'')+d4dTrashHTML('lead',l.id)+'</div></div>';
 }
 function d4dBoardBodyHTML(){
   var data=d4dBoardData();
@@ -11864,9 +11866,10 @@ async function d4dBoardLoad(){
     return (await r.json())||{};
   };
   try{
-    var out=await Promise.all([rpc('d4d_bot_status'),rpc('d4d_board_replies')]);
+    var replyFail=false;
+    var out=await Promise.all([rpc('d4d_bot_status'),rpc('d4d_board_replies').catch(function(){ replyFail=true; return null; })]);
     if(seq!==d4dBoardSeq) return;
-    d4dBoardRows=out[0]; d4dReplies=out[1]; d4dBoardErr='';
+    d4dBoardRows=out[0]; if(out[1]) d4dReplies=out[1]; d4dBoardErr=replyFail?'Could not refresh replies. The boxes may be out of date.':'';
     Object.keys(out[0]).forEach(function(k){ var l=leads.find(function(y){ return y.id===+k; }); if(l && out[0][k].phones) l.phones=out[0][k].phones; });
   }catch(e){ if(seq!==d4dBoardSeq) return; d4dBoardErr='Could not refresh replies. The boxes may be out of date.'; }
   var h=document.getElementById('d4dboard-body'); if(h && activeSection==='d4d' && d4dTab==='board') h.innerHTML=d4dBoardBodyHTML();

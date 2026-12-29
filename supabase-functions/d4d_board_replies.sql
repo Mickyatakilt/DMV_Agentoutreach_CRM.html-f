@@ -33,8 +33,9 @@ $$;
 
 create or replace function d4d_set_reply_class(p_lead_id bigint, p_category text) returns void
 language sql security definer set search_path to 'public' as $$
+  delete from d4d_reply_class where lead_id=p_lead_id and p_category='clear';
   insert into d4d_reply_class(lead_id,category,source,reason,reply_at,updated_at)
-  values (p_lead_id,p_category,'person',null,now(),now())
+  select p_lead_id,p_category,'person',null,now(),now() where p_category<>'clear'
   on conflict (lead_id) do update set category=excluded.category, source='person', reason=null, reply_at=now(), updated_at=now();
 $$;
 
@@ -50,3 +51,8 @@ $$;
 revoke all on function d4d_latest_replies(), d4d_board_replies(bigint[]), d4d_set_reply_class(bigint,text), d4d_replies_to_sort() from public, anon, authenticated;
 grant execute on function d4d_board_replies(bigint[]), d4d_set_reply_class(bigint,text) to authenticated;
 grant execute on function d4d_replies_to_sort() to service_role;
+
+-- Timer: sort new replies every 5 minutes (run AFTER the d4d-reply-sort function is deployed)
+select cron.schedule('d4d-reply-sort', '*/5 * * * *', $job$
+  select net.http_get('https://jwctfsapxrdzznjaaufo.supabase.co/functions/v1/d4d-reply-sort?secret=' || (select value from app_config where key='bot_webhook_secret'))
+$job$);
