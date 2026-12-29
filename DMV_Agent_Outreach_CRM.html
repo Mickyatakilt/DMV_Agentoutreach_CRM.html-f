@@ -2841,7 +2841,7 @@ function sidebarHTML(){
       +'<span class="crm-sb-ico">'+it.ic+'</span>'
       +'<span class="crm-sb-label">'+it.lb+'</span>'
       +(it.soon?'<span class="crm-sb-soon">SOON</span>':'')
-      +(it.k==='fbmsg'?'<span class="ib-dot fm-badge" style="margin-left:auto;display:'+(fmUnreadCount()?'inline-flex':'none')+'">'+fmUnreadCount()+'</span>':'')
+      +(it.k==='fbmsg'?'<span class="ib-dot fm-badge" style="margin-left:auto;display:'+(fmTabCount()?'inline-flex':'none')+'">'+fmTabCount()+'</span>':'')
       +(it.k==='slack'?'<span id="sl-badge" class="ib-dot" style="margin-left:auto;display:'+(slUnread?'inline-flex':'none')+'">'+slUnread+'</span>':'')
     +'</div>';
   }).join('');
@@ -2860,7 +2860,7 @@ function bottomNavHTML(){
   var items = sbItems().map(function(it){
     return '<button class="crm-bn-item '+(activeSection===it.k?'active':'')+'" onclick="setSection(\''+it.k+'\')" aria-label="'+it.lb+'">'
       +'<span class="bn-ic">'+it.ic+'</span><span class="bn-lb">'+it.sl+'</span>'
-      +(it.k==='fbmsg'?'<span class="ib-dot fm-badge" style="display:'+(fmUnreadCount()?'inline-flex':'none')+'">'+fmUnreadCount()+'</span>':'')
+      +(it.k==='fbmsg'?'<span class="ib-dot fm-badge" style="display:'+(fmTabCount()?'inline-flex':'none')+'">'+fmTabCount()+'</span>':'')
     +'</button>';
   }).join('');
   return '<nav class="crm-bottomnav">'+items+'</nav>';
@@ -10037,7 +10037,7 @@ function fbrMount(){
   root.innerHTML='<button id="fbr-fab" class="fbr-fab" onclick="fbrToggle()" title="Seller replies from Facebook Marketplace"><span>&#128172;</span><span>Facebook</span><span id="fbr-badge" class="fbr-badge">0</span></button>'
     +'<div id="fbr-panel" class="fbr-panel"><div class="fbr-head"><span><b>&#128172; Facebook replies</b><small>sellers who answered your Marketplace message</small></span><button class="fbr-x" onclick="fbrToggle(false)">&#10005;</button></div><div id="fbr-list" class="fbr-list"></div></div>';
   document.body.appendChild(root);
-  fbrLoad(); setInterval(fbrLoad,15000); setInterval(fbrPlace,1500);
+  fbrLoad(); setInterval(fbrLoad,15000); fmUndelLoad(); setInterval(fmUndelLoad,60000); setInterval(fbrPlace,1500);
   window.addEventListener('focus',function(){ fbrLoad(); });
 }
 function fbrPlace(){
@@ -10067,7 +10067,24 @@ async function fbrLoad(){
 }
 function fmMine(l){ return fmChatOwner(l)===(fmIsZab()?'Zablon':'Mike'); }
 function fmUnreadCount(){ var me=fmIsZab()?'Zablon':'Mike'; return (fbrItems||[]).filter(function(r){ return fmChatOwner(r)===me; }).length; }
-function fmBadge(){ var n=fmUnreadCount(); document.querySelectorAll('.fm-badge').forEach(function(b){ b.textContent=String(n); b.style.display=n?'inline-flex':'none'; }); }
+function fmBadge(){ var n=fmTabCount(), t=fmTabTitle(); document.querySelectorAll('.fm-badge').forEach(function(b){ b.textContent=String(n); b.title=t; b.style.display=n?'inline-flex':'none'; }); }
+// Texts that did not arrive. Same split as everywhere else: Zablon never sees DC/MD/VA.
+var fmUndel=[];
+function fmUndelMine(){ return fmUndel.filter(function(x){ return !fmIsZab() || (x.region!=='dmv' && !fmDmvPhone(x.phone)); }); }
+function fmUndelNew(){ return fmUndelMine().filter(function(x){ return !x.seen; }).length; }
+function fmTabCount(){ return fmUnreadCount()+fmUndelNew(); }
+function fmTabTitle(){ return fmUnreadCount()+' unread, '+fmUndelNew()+' not delivered'; }
+async function fmUndelLoad(){
+  try{ fmUndel=await sbFetch('rpc/fb_undelivered','POST',{})||[]; }catch(e){ return; }
+  fmBadge();
+}
+// Opening the conversation clears it from the number, like reading a reply.
+async function fmUndelSeen(cid){
+  var rows=fmUndel.filter(function(x){ return x.contact_id===cid && !x.seen; }); if(!rows.length) return;
+  rows.forEach(function(x){ x.seen=true; }); fmBadge();
+  try{ await sbFetch('fb_undelivered_seen','POST',rows.map(function(x){ return {message_id:x.message_id}; })); }catch(e){}
+  if(activeSection==='fbmsg'&&fmTab==='sent') renderFbSent();
+}
 function fbrRender(){
   fmBadge();
   var fab=document.getElementById('fbr-fab'), badge=document.getElementById('fbr-badge'), list=document.getElementById('fbr-list'); if(!fab) return;
@@ -10424,6 +10441,7 @@ async function fmConvoOpen(x){
         var j=await (await ghlConvoFetch({contactId:cid,limit:100})).json();
         if(!j.ok) throw new Error('GoHighLevel said '+(j.status||j.reason||'no'));
         var list=j.messages||[];
+        if(seq===fmConvoSeq) fmUndelSeen(cid);
         html=(list.length>=100?'<div style="text-align:center;font-size:11px;color:var(--text4);margin-bottom:8px">Showing the latest messages only</div>':'')
           +list.map(function(g){ return fmConvoBubble(g.direction==='outbound',g.body,fmWhen(g.dateAdded),/fail|undeliver/i.test(g.status)?'not delivered':''); }).join('');
         if(!list.length) html=fmConvoNone('GoHighLevel has no texts with this person yet.',x);
@@ -10492,9 +10510,11 @@ function renderFbSent(){
   var q=fmSentQ.trim().toLowerCase();
   var people=[]; mine.forEach(function(x){ if(people.indexOf(x.by)<0) people.push(x.by); });
   var found=mine.filter(function(x){ return (fmSentBy==='all'||x.by===fmSentBy) && (!q || (x.to+' '+x.sub+' '+x.via+' '+(x.body||'')).toLowerCase().indexOf(q)>=0); });
-  var count=function(t){ return found.filter(function(x){ return t==='all'||x.type===t; }).length; };
-  var shown=found.filter(function(x){ return fmSentType==='all'||x.type===fmSentType; });
-  var chips=[['all','All'],['mp','Marketplace'],['dmv','DMV Facebook Scrape'],['other','Other states Scrape']].filter(function(c){ return !(fmIsZab()&&c[0]==='dmv'); }).map(function(c){ return '<span class="ib-chip'+(fmSentType===c[0]?' on':'')+'" onclick="fmSentSet(\'type\',\''+c[0]+'\')">'+c[1]+' ('+count(c[0])+')</span>'; }).join('');
+  var bad={}; fmUndelMine().forEach(function(u){ bad[u.contact_id]=u; });
+  var isBad=function(x){ return !!(x.cid&&bad[x.cid]); };
+  var count=function(t){ return found.filter(function(x){ return t==='all'||(t==='bad'?isBad(x):x.type===t); }).length; };
+  var shown=found.filter(function(x){ return fmSentType==='all'||(fmSentType==='bad'?isBad(x):x.type===fmSentType); });
+  var chips=[['all','All'],['mp','Marketplace'],['dmv','DMV Facebook Scrape'],['other','Other states Scrape'],['bad','Not delivered']].filter(function(c){ return !(fmIsZab()&&c[0]==='dmv'); }).map(function(c){ return '<span class="ib-chip'+(fmSentType===c[0]?' on':'')+'" onclick="fmSentSet(\'type\',\''+c[0]+'\')">'+c[1]+' ('+count(c[0])+')</span>'; }).join('');
   var sel='<select class="form-input" style="width:auto" onchange="fmSentSet(\'by\',this.value)"><option value="all">Sent by: anyone</option>'+people.map(function(p){ return '<option'+(fmSentBy===p?' selected':'')+' value="'+esc(p)+'">Sent by: '+esc(p)+'</option>'; }).join('')+'</select>';
   fmShownKeys=shown.slice(0,fmSentMax).map(function(x){ return x.key; });
   var picked=fmShownKeys.filter(function(k){ return fmPick[k]; }).length;
@@ -10502,7 +10522,7 @@ function renderFbSent(){
   var rows=shown.slice(0,fmSentMax).map(function(x){
     var t=FM_TYPES[x.type];
     return '<div class="fm-card" title="Click to see the full conversation" onclick="fmConvoClick(event,\''+esc(x.key)+'\')" style="cursor:pointer;border:1px solid var(--border,#e2e8f0);border-radius:10px;padding:10px 12px;margin-bottom:8px;background:var(--card,#fff)">'
-      +'<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;font-size:12px"><input type="checkbox" class="fm-pick" aria-label="Select message"'+(fmPick[x.key]?' checked':'')+' onchange="fmPickOne(\''+esc(x.key)+'\',this.checked)"><span style="background:'+t[1]+';color:'+t[2]+';border-radius:999px;padding:2px 9px;font-weight:700">'+t[0]+'</span><span style="color:var(--text3)">'+esc(fmWhen(x.at))+'</span><span style="flex:1"></span>'+(x.l?fbLinkBtn(x.l.url,'Marketplace post')+fbLinkBtn(x.l.thread_url,'Facebook chat'):'')+'<button class="btn btn-secondary btn-sm fm-del-one" style="color:#dc2626" title="Delete" onclick="fmSentDelete(\''+esc(x.key)+'\')">&#128465;</button></div>'
+      +'<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;font-size:12px"><input type="checkbox" class="fm-pick" aria-label="Select message"'+(fmPick[x.key]?' checked':'')+' onchange="fmPickOne(\''+esc(x.key)+'\',this.checked)"><span style="background:'+t[1]+';color:'+t[2]+';border-radius:999px;padding:2px 9px;font-weight:700">'+t[0]+'</span>'+(isBad(x)?'<span style="background:#fee2e2;color:#b91c1c;border-radius:999px;padding:2px 9px;font-weight:700">'+(bad[x.cid].seen?'':'&#9679; ')+'Not delivered</span>':'')+'<span style="color:var(--text3)">'+esc(fmWhen(x.at))+'</span><span style="flex:1"></span>'+(x.l?fbLinkBtn(x.l.url,'Marketplace post')+fbLinkBtn(x.l.thread_url,'Facebook chat'):'')+'<button class="btn btn-secondary btn-sm fm-del-one" style="color:#dc2626" title="Delete" onclick="fmSentDelete(\''+esc(x.key)+'\')">&#128465;</button></div>'
       +'<div style="font-size:14px;margin-top:5px"><b>To: '+esc(x.to)+'</b> <span style="color:var(--text3);font-size:12.5px">'+esc(x.sub)+'</span></div>'
       +'<div style="font-size:12.5px;margin-top:2px">Sent by <b>'+esc(x.by)+'</b> <span style="color:var(--text3)">&middot; '+esc(x.via)+'</span></div>'
       +(x.body?'<div style="font-size:13px;margin-top:6px;white-space:pre-wrap;color:var(--text2)">'+esc(x.body)+'</div>':'')+'</div>';
