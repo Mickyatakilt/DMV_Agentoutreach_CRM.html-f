@@ -2534,8 +2534,13 @@ function parseMoneyValue(v){
 }
 function normalizeAddr(a){return(a||'').toLowerCase().trim().replace(/  /g,' ').replace(/[.,]/g,'');}
 // Same house written two ways ("12 Main Street, Town" / "12 Main St") is still a duplicate; different ZIPs are not.
-function dupStreetKey(a){var w={street:'st',avenue:'ave',road:'rd',drive:'dr',place:'pl',court:'ct',boulevard:'blvd',lane:'ln',terrace:'ter',north:'n',south:'s',east:'e',west:'w',northeast:'ne',northwest:'nw',southeast:'se',southwest:'sw'};
-  return String(a||'').split(',')[0].toLowerCase().replace(/[^a-z0-9# ]/g,' ').trim().split(/\s+/).map(function(t){return w[t]||t;}).join(' ');}
+function dupStreetKey(a){var w={street:'st',avenue:'ave',road:'rd',drive:'dr',place:'pl',court:'ct',boulevard:'blvd',lane:'ln',terrace:'ter',circle:'cir',north:'n',south:'s',east:'e',west:'w',northeast:'ne',northwest:'nw',southeast:'se',southwest:'sw'};
+  var full=String(a||'').toLowerCase().replace(/\./g,'');
+  var unit=full.match(/(?:\b(?:apt|unit|ste|suite)\b|#)\s*#?\s*([a-z0-9-]+)/);
+  var t=full.split(',')[0].replace(/(?:\b(?:apt|unit|ste|suite)\b|#).*$/,'').replace(/[^a-z0-9 ]/g,' ').trim().split(/\s+/).map(function(x){return w[x]||x;});
+  // typed with no commas: cut the town off after the street type (keeping a direction like NE)
+  for(var i=2;i<t.length;i++){ if(/^(st|ave|rd|dr|pl|ct|blvd|ln|ter|cir|way)$/.test(t[i])){ t=t.slice(0,/^(n|s|e|w|ne|nw|se|sw)$/.test(t[i+1]||'')?i+2:i+1); break; } }
+  var k=t.join(' '); return k&&unit?k+' #'+unit[1]:k;}
 function dupZip(a){var m=String(a||'').match(/\D(\d{5})(-\d{4})?\s*$/);return m?m[1]:'';}
 function findDup(addr,excludeId){const n=dupStreetKey(addr); if(!n) return null; const z=dupZip(addr); return leads.find(l=>!l.deleted&&l.id!==excludeId&&dupStreetKey(l.address)===n&&!(z&&dupZip(l.address)&&dupZip(l.address)!==z))||null;}
 function getNextId(){return leads.length?Math.max(...leads.map(l=>l.id))+1:1;}
