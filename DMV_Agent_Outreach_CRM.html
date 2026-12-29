@@ -5765,50 +5765,121 @@ function dispoEmailSend(){ return dispoEmailBusy('dp-sendbtn', async function(){
   alert('Sent to GoHighLevel for up to '+j.count.toLocaleString()+' buyers. Check Campaigns in GoHighLevel for results.');
   crmOffersFetch();
 }); }
-// Both resend buttons: newest design, test to yourself first, then confirm the count.
-async function dispoResendPrep(id, subjectStart){
-  await dispoFreshTemplate();
-  var deal=crmPropById(id); if(!deal) return null;
-  var subject=prompt('Subject for this email:', subjectStart+DealTemplate.subject(deal)); if(subject===null) return null;
-  var p=dispoBuildEmail(deal, subject.trim()); if(!p) return null;
-  if((await dispoEmailCall(Object.assign({action:'tested'},p))).tested) return p;
-  var to=(authSession&&authSession.user&&authSession.user.email)||'';
-  if(!confirm('First look at it yourself.\n\nSend a test to '+to+'?')) return null;
-  await dispoEmailCall(Object.assign({action:'test',to:to},p));
-  alert('Test sent to '+to+'. Check it, then press the same button again and keep the same subject.'); return null;
+// Both resend buttons open one box that stays on screen: progress, errors and the result are all shown in it.
+// No browser pop-ups, which can be closed or blocked without any message.
+var dispoBox=null;
+function dispoBoxOpen(title){
+  var w=document.createElement('div');
+  w.style.cssText='position:fixed;inset:0;background:rgba(15,23,42,.6);z-index:100000;display:flex;align-items:center;justify-content:center;padding:16px';
+  w.innerHTML='<div style="background:var(--surface);color:var(--text);border-radius:14px;padding:20px;max-width:440px;width:100%;max-height:90vh;overflow:auto">'
+    +'<div style="font-size:17px;font-weight:800;margin-bottom:10px">'+esc(title)+'</div><div></div>'
+    +'<div style="display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;margin-top:16px"></div></div>';
+  document.body.appendChild(w);
+  var card=w.firstChild, body=card.children[1], foot=card.children[2];
+  var box={ timer:null, closed:false,
+    field:function(){ return body.querySelector('input'); },
+    lines:function(){ return body.firstChild.children; },
+    show:function(html, buttons){
+      clearInterval(box.timer); body.innerHTML=html; foot.innerHTML='';
+      (buttons||[]).forEach(function(b){
+        var el=document.createElement('button'); el.type='button'; el.className='btn '+(b[2]||'btn-secondary'); el.textContent=b[0];
+        el.onclick=function(){ b[1](); }; foot.appendChild(el);
+      });
+    },
+    // A message with a running clock, so a long wait never looks like nothing is happening.
+    wait:function(msg, stop){
+      var began=Date.now();
+      box.show('<div style="font-size:14px;line-height:1.5"></div><div style="font-size:12px;color:var(--text3);margin-top:6px"></div>', stop?[['Stop',box.close]]:[]);
+      // The second click of a double-click lands here, so Stop only works after a moment.
+      if(stop){ var s=foot.firstChild; s.disabled=true; setTimeout(function(){ s.disabled=false; },800); }
+      body.firstChild.textContent=msg;
+      var tick=function(){ body.lastChild.textContent='Working… '+Math.round((Date.now()-began)/1000)+' seconds. Keep this open.'; };
+      tick(); box.timer=setInterval(tick,1000);
+      box.say=function(m){ body.firstChild.textContent=m; };
+    },
+    end:function(msg, good){
+      box.show('<div style="font-size:14px;line-height:1.5;font-weight:700;color:'+(good?'#15803d':'#b91c1c')+'"></div>',[['Close',box.close,'btn-primary']]);
+      body.firstChild.textContent=msg;
+    },
+    close:function(){ clearInterval(box.timer); box.closed=true; w.remove(); if(dispoBox===box) dispoBox=null; }
+  };
+  dispoBox=box; return box;
 }
-// Same deal to EVERY buyer again, for a price change or other news.
-async function dispoResendAll(id){
+async function dispoResend(id, unopened){
+  if(dispoBox) return;
+  var box=dispoBoxOpen(unopened?'Send to people who did not open':'Send to EVERYONE again');
+  var fail=function(e){ box.end((e&&e.message)||'Something went wrong. Check GoHighLevel before trying again.', false); };
   try{
-    var p=await dispoResendPrep(id,'Updated: '); if(!p) return;
-    var c=await dispoEmailCall({action:'count',property_id:p.property_id});
-    if(!confirm('Send "'+p.subject+'" NOW to EVERYONE (up to '+c.count.toLocaleString()+' buyers) again?\n\nThis cannot be undone.')) return;
-    var j=await dispoEmailCall(Object.assign({action:'send',expect_count:c.count,resend:true},p));
-    alert('Sent to GoHighLevel for up to '+j.count.toLocaleString()+' buyers.');
-    crmOffersFetch();
-  }catch(e){ alert(e.message); }
+    box.wait('Loading the newest email design…', true);
+    await dispoFreshTemplate();
+    if(box.closed) return;
+    var deal=crmPropById(id); if(!deal) throw new Error('Deal not found. Refresh the CRM.');
+    var start=(unopened?'Still available: ':'Updated: ')+DealTemplate.subject(deal), p=null;
+    var ask=function(){
+      box.show('<label style="font-size:12px;font-weight:700">Subject of this email</label><input class="form-input" style="width:100%;margin-top:4px">',
+        [['Cancel',box.close],['Continue',next,'btn-primary']]);
+      box.field().value=p?p.subject:start;
+    };
+    var next=async function(){
+      try{
+        var subject=box.field().value.trim();
+        p=dispoBuildEmail(deal, subject);
+        if(!p) throw new Error('This email could not be built. Your text may still show the house number, or the deal has no buyer link. Nothing was sent.');
+        box.wait('Checking…', true);
+        var t=await dispoEmailCall(Object.assign({action:'tested'},p));
+        if(box.closed) return;
+        if(t.tested) return await count();
+        var to=(authSession&&authSession.user&&authSession.user.email)||'';
+        box.show('<div style="font-size:14px;line-height:1.5">First look at it yourself. Nothing goes to buyers yet.</div>',
+          [['Back',ask],['Send test to '+to,async function(){
+            try{
+              box.wait('Sending your test…');
+              await dispoEmailCall(Object.assign({action:'test',to:to},p));
+              box.show('<div style="font-size:14px;line-height:1.5">Test sent. Check your email. If it looks right, continue.</div>',
+                [['Cancel',box.close],['It looks right, continue',function(){ count().catch(fail); },'btn-primary']]);
+            }catch(e){ fail(e); }
+          },'btn-primary']]);
+      }catch(e){ fail(e); }
+    };
+    var count=async function(){
+      var n, note, action;
+      if(unopened){
+        box.wait('Checking who opened the last email. This takes about 2 minutes.', true);
+        var i=await dispoEmailCall({action:'unopened_check',property_id:p.property_id,fresh:true});
+        for(var k=0; !i.done && k<60 && !box.closed; k++){
+          box.say('Still checking who opened. '+i.left.toLocaleString()+' people left.');
+          i=await dispoEmailCall({action:'unopened_check',property_id:p.property_id});
+        }
+        if(box.closed) return;
+        if(!i.done) throw new Error('The check is taking too long. Press the button again to continue. Nothing was sent.');
+        if(!i.count) return box.end('Everyone who can be emailed already opened it. Nothing to send.', true);
+        n=i.count; action={action:'resend_unopened',expect_count:n};
+        note='Of '+i.total.toLocaleString()+' who got it on '+new Date(i.sent_at).toLocaleDateString()+', '+i.opened.toLocaleString()+' opened it. Opted-out and bad addresses are left out.';
+      } else {
+        box.wait('Counting buyers…', true);
+        var c=await dispoEmailCall({action:'count',property_id:p.property_id});
+        if(box.closed) return;
+        n=c.count; action={action:'send',expect_count:n,resend:true};
+        note='This goes to every buyer, including people who already opened it.';
+      }
+      var who=unopened?' buyers who did not open it':' buyers (everyone)';
+      box.show('<div style="font-size:14px;line-height:1.5"><div></div><div style="font-size:24px;font-weight:800;margin:8px 0"></div><div style="color:var(--text3)"></div><div style="font-weight:700;margin-top:8px">This cannot be undone.</div></div>',
+        [['Cancel',box.close],['Send to '+n.toLocaleString(),async function(){
+          try{
+            box.wait('Sending to GoHighLevel…');
+            var j=await dispoEmailCall(Object.assign({},p,action));
+            box.end('Sent to '+(unopened?'':'up to ')+j.count.toLocaleString()+who+'.', true);
+            crmOffersFetch();
+          }catch(e){ fail(e); crmOffersFetch(); }
+        },'btn-primary']]);
+      var lines=box.lines(); lines[0].textContent='Subject: '+p.subject; lines[1].textContent=n.toLocaleString()+who; lines[2].textContent=note;
+    };
+    ask();
+  }catch(e){ fail(e); }
 }
+function dispoResendAll(id){ return dispoResend(id,false); }
 // Only to people who got this deal's last email and did not open that email.
-var dispoChecking=false;
-async function dispoResendUnopened(id){
-  if(dispoChecking) return;
-  dispoChecking=true;
-  try{
-    var p=await dispoResendPrep(id,'Still available: '); if(!p) return;
-    showToast('Checking who opened. This can take a few minutes, keep this open.','success');
-    var i=await dispoEmailCall({action:'unopened_check',property_id:p.property_id,fresh:true});
-    for(var n=0; !i.done && n<60; n++){
-      showToast('Still checking who opened… '+i.left.toLocaleString()+' left','success');
-      i=await dispoEmailCall({action:'unopened_check',property_id:p.property_id});
-    }
-    if(!i.done) throw new Error('The check is taking too long. Press the button again to continue.');
-    if(!confirm('Send "'+p.subject+'" NOW to '+i.count.toLocaleString()+' buyers who did not open it?\n\nOf '+i.total.toLocaleString()+' who got it on '+new Date(i.sent_at).toLocaleDateString()+', '+i.opened.toLocaleString()+' opened it. Opted-out and bad addresses are left out.\n\nThis cannot be undone.')) return;
-    var j=await dispoEmailCall(Object.assign({action:'resend_unopened',expect_count:i.count},p));
-    alert('Sent to '+j.count.toLocaleString()+' buyers who had not opened.');
-    crmOffersFetch();
-  }catch(e){ alert(e.message); }
-  finally{ dispoChecking=false; }
-}
+function dispoResendUnopened(id){ return dispoResend(id,true); }
 function dispoSentHTML(id){
   var list=(crmSends||[]).filter(function(x){ return +x.property_id===+id && x.kind==='send'; });
   if(!list.length) return '<div style="font-size:12px;color:var(--text4);margin-top:4px">Not emailed yet</div>';
