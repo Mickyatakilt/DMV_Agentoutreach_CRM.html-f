@@ -11569,10 +11569,11 @@ function rvRowHTML(it){
         ? '<button class="btn btn-secondary btn-sm" onclick="d4dUnhot('+l.id+')" title="Put this lead back in the D4D Leads list" style="font-weight:700">&#8617; Back to Leads</button> '
           +'<button class="btn btn-sm" onclick="sendLeadToTask('+l.id+')" title="Push this deal into the CRM Tasks tab" style="background:#ede9fe;color:#7c3aed;border:1px solid #c4b5fd;font-weight:700">&#9989; Send to CRM Task</button> '
         : (kind==='lead' && isD4D
-            ? '<button class="btn btn-sm" onclick="d4dSendHot('+l.id+')" title="Move this lead to the D4D Hot Leads tab" style="background:#fee2e2;color:#dc2626;border:1px solid #fca5a5;font-weight:700">&#128293; Send Hot Lead</button> '
+            ? '<button class="btn btn-sm" onclick="d4dSendHot('+l.id+')" title="Put this lead under Hot on the D4D Board" style="background:#fee2e2;color:#dc2626;border:1px solid #fca5a5;font-weight:700">&#128293; Send Hot Lead</button> '
             : (kind==='lead' ? '<button class="btn btn-sm" onclick="sendLeadToTask('+l.id+')" title="Move this lead into the Tasks tab" style="background:#ede9fe;color:#7c3aed;border:1px solid #c4b5fd;font-weight:700">&#9989; Send to Task</button> ' : '')))
       +(inHotTab ? '' : '<button class="btn btn-green btn-sm" onclick="completeReview(\''+kind+'\','+l.id+')">&#9989; Complete</button> ')
       +'<button class="btn btn-danger btn-sm" onclick="removeFromReview(\''+kind+'\','+l.id+')">Remove</button>'
+      +(activeSection==='d4d' ? ' '+d4dTrashHTML(kind,l.id) : '')
     +'</td>'
     +'</tr>';
 }
@@ -11696,9 +11697,6 @@ function renderD4DSection(){
     + jvLeads.filter(function(l){ return !l.deleted && l.d4dStatus==='mail_queued'; }).length;
   var munaN = leads.filter(function(l){ return !l.deleted && l.d4dStatus==='muna' && !l.munaSentAt; }).length
     + jvLeads.filter(function(l){ return !l.deleted && l.d4dStatus==='muna' && !l.munaSentAt; }).length;
-  var hotLeads = d4dHotList();
-  var hotN = hotLeads.length;
-  var hotOver = hotLeads.filter(function(l){ return l.followUpDate && getFUStatus(l.followUpDate)==='overdue'; }).length;
   host.innerHTML = '<div class="lt-wrap">'
     +'<div class="lt-head"><div><h2>&#128663; Driving for Dollars</h2>'
     +'<p>Distress leads found automatically by the Driving-for-Dollars robot (facade graded from Street View). Click &#9889; Scan Now to find more &mdash; new hot leads land here in ~5-10 minutes. Address links open the exact graded Street View. Use &#128100; Find Owner (Propwire) where the owner name is blank, or &#9993; Send Mail to queue a property for a direct-mail postcard/letter — it moves to the Send Mail tab and off your other lists.</p></div>'
@@ -11706,10 +11704,6 @@ function renderD4DSection(){
     +d4dScanBannerHTML()+d4dLimitBannerHTML()+d4dHistHTML()
     +'<div class="tabs" style="position:static;margin:0 0 14px;padding:0">'
       +'<div class="tab '+(d4dTab==='leads'?'active':'')+'" onclick="d4dSetTab(\'leads\')">&#128663; Leads</div>'
-      +'<div class="tab '+(d4dTab==='hot'?'active':'')+'" onclick="d4dSetTab(\'hot\')">&#128293; Hot Leads'
-        +(hotN?' <span style="background:#fee2e2;color:#dc2626;border:1px solid #fca5a5;border-radius:10px;padding:1px 7px;font-size:10px;font-weight:700">'+hotN+'</span>':'')
-        +(hotOver?' <span title="Overdue follow-ups" style="background:#dc2626;color:#fff;border-radius:10px;padding:1px 7px;font-size:10px;font-weight:700">'+hotOver+' overdue</span>':'')
-      +'</div>'
       +'<div class="tab '+(d4dTab==='bot'?'active':'')+'" onclick="d4dSetTab(\'bot\')">&#129302; Text Bot'
         +(d4dBotNeeds?' <span title="Hand-offs waiting" style="background:#0f766e;color:#fff;border-radius:10px;padding:1px 7px;font-size:10px;font-weight:700">'+d4dBotNeeds+'</span>':'')
       +'</div>'
@@ -11721,13 +11715,72 @@ function renderD4DSection(){
       +'</div>'
       +'<div class="tab '+(d4dTab==='board'?'active':'')+'" onclick="d4dSetTab(\'board\')">&#128203; Board</div>'
     +'</div>'
-    +(d4dTab==='board' ? renderD4DBoardTabHTML() : d4dTab==='bot' ? renderD4DBotTabHTML() : d4dTab==='muna' ? renderD4DMunaTabHTML() : d4dTab==='mail' ? renderD4DMailTabHTML() : d4dTab==='hot' ? renderD4DHotTabHTML() : renderD4DLeadsTabHTML())
+    +d4dDateBarHTML()
+    +(d4dTab==='board' ? renderD4DBoardTabHTML() : d4dTab==='bot' ? renderD4DBotTabHTML() : d4dTab==='muna' ? renderD4DMunaTabHTML() : d4dTab==='mail' ? renderD4DMailTabHTML() : renderD4DLeadsTabHTML())
     +'</div>';
   rvUpdateBar();
 }
-// ---- D4D Board: where every lead is in the texting rotation ----
-var D4DBOARD_COLS=[['ready','Ready to text','#64748b'],['first','1st number: texted','#0369a1'],['follow','1st number: follow-up','#4338ca'],
-  ['second','Text to 2nd number','#c2410c'],['call','No reply: call','#b45309'],['replied','Replied / said no','#6b21a8'],['stopped','Stopped / problem','#b91c1c']];
+// ---- One date filter for every D4D tab ----
+var d4dDF={by:'fu', from:'', to:''};
+function d4dDateOK(l){
+  if(!d4dDF.from && !d4dDF.to) return true;
+  var v=l ? String((d4dDF.by==='fu' ? l.followUpDate : (l.date||l.dateAdded))||'').slice(0,10) : '';
+  return !!v && (!d4dDF.from || v>=d4dDF.from) && (!d4dDF.to || v<=d4dDF.to);
+}
+function d4dDateSet(k,v){ d4dDF[k]=v; reviewSel.clear(); renderD4DSection(); }
+function d4dDateQuick(k){
+  var t=d4dHistTodayET(); d4dDF.by='fu';
+  if(k==='all'){ d4dDF.from=d4dDF.to=''; }
+  else if(k==='due'){ d4dDF.from=''; d4dDF.to=t; }
+  else if(k==='today'){ d4dDF.from=d4dDF.to=t; }
+  else { d4dDF.from=t; d4dDF.to=d4dHistAddDays(t,6); }
+  reviewSel.clear(); renderD4DSection();
+}
+function d4dDateBarHTML(){
+  var q=function(k,t){ return '<button class="btn btn-secondary btn-sm" onclick="d4dDateQuick(\''+k+'\')">'+t+'</button>'; };
+  var inp=function(k){ return '<input type="date" value="'+d4dDF[k]+'" onchange="d4dDateSet(\''+k+'\',this.value)" style="padding:4px 6px;border:1px solid var(--border,#e2e8f0);border-radius:6px">'; };
+  return '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px;font-size:12.5px"><b>Date</b>'
+    +'<select onchange="d4dDateSet(\'by\',this.value)" style="padding:4px 6px;border:1px solid var(--border,#e2e8f0);border-radius:6px"><option value="fu"'+(d4dDF.by==='fu'?' selected':'')+'>Follow-up date</option><option value="added"'+(d4dDF.by==='added'?' selected':'')+'>Date added</option></select>'
+    +'From '+inp('from')+' To '+inp('to')+q('all','All')+q('due','Overdue + today')+q('today','Today')+q('week','Next 7 days')
+    +((d4dDF.from||d4dDF.to)?'<span style="color:#b45309;font-weight:700">Filtered</span>':'')+'</div>';
+}
+// ---- Delete one or many (same soft delete + Undo as the Leads tab) ----
+function d4dDeleteOne(kind,id){ reviewSel.clear(); reviewSel.add(rvKey(kind,id)); rvDeleteSelected(); }
+function d4dTrashHTML(kind,id){ return '<button class="btn btn-danger btn-sm" title="Delete this lead" onclick="event.stopPropagation();d4dDeleteOne(\''+kind+'\','+id+')">&#128465;</button>'; }
+function d4dCheckHTML(id){ return '<input type="checkbox" class="rv-cb" data-kind="lead" data-id="'+id+'" '+(reviewSel.has(rvKey('lead',id))?'checked':'')+' onclick="event.stopPropagation()" onchange="rvToggle(\'lead\','+id+',this.checked)">'; }
+function d4dPickBarHTML(){
+  return '<div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin-bottom:10px">'
+    +'<button class="btn btn-secondary btn-sm" onclick="rvToggleAll(true)">Select all</button>'
+    +'<span id="rv-bulk-count" style="font-size:13px;font-weight:600;color:var(--text2)">'+reviewSel.size+' selected</span>'
+    +'<button id="rv-delete-btn" class="btn btn-danger btn-sm" onclick="rvDeleteSelected()" '+(reviewSel.size?'':'disabled')+'>&#128465; Delete selected</button>'
+    +'<button class="btn btn-secondary btn-sm" onclick="rvClearSel()">Clear</button></div>';
+}
+// ---- D4D Board: who replied, and who needs a call ----
+var D4DBOARD_COLS=[['hot','Hot','#dc2626'],['warm','Warm','#b45309'],['unknown','Unknown','#64748b'],['call','Need call','#0369a1']];
+var d4dReplies={}; // lead id -> {category, source, text, at} from the d4d_board_replies RPC
+var D4D_NO_RE=/opt.?out|DND|said no|not interested|wrong number|lead was removed/i;
+// Which column a lead belongs in; '' = not on the Board (said no, or nothing to act on yet).
+function d4dBoardColumn(l,rows,stage){
+  var r=d4dReplies[l.id]||{};
+  if(r.category==='no' || /(dead|sold|closed|not interested|pass)/i.test(l.status||'')) return '';
+  if(r.category) return r.category;
+  if(rows.some(function(q){ return q.status==='cancelled' && D4D_NO_RE.test(q.note||''); })) return '';
+  if(r.text || rows.some(function(q){ return /seller replied/i.test(q.note||''); })) return 'unknown';
+  var texted=d4dTexted(l) || rows.some(function(q){ return q.kind!=='handoff'&&q.status==='sent'; });
+  if(texted && (stage==='call' || stage==='stopped' || stage==='replied')) return 'call';
+  if(!texted && l.d4dStatus==='hot') return 'unknown'; // the old Hot Leads tab
+  return '';
+}
+async function d4dSetCategory(id,cat){
+  if(!cat) return;
+  var prev=d4dReplies[id];
+  d4dReplies[id]=Object.assign({},prev,{category:cat,source:'person'});
+  var h=document.getElementById('d4dboard-body'); if(h) h.innerHTML=d4dBoardBodyHTML();
+  try{
+    var r=await fetch(SUPABASE_URL+'/rest/v1/rpc/d4d_set_reply_class',{ method:'POST', headers:{ 'apikey':SUPABASE_KEY, 'Authorization':'Bearer '+sbAuthToken(), 'Content-Type':'application/json' }, body:JSON.stringify({p_lead_id:id,p_category:cat}) });
+    if(!r.ok) throw new Error('status '+r.status);
+  }catch(e){ d4dReplies[id]=prev; showToast('Could not save the move -- try again','error'); d4dBoardLoad(); }
+}
 var d4dBoardRows={}, d4dBoardTimer=null, d4dBoardSeq=0, d4dBoardErr='';
 function d4dBoardTen(n){ return String(n||'').replace(/\D/g,'').slice(-10); }
 // the first number = the one that was texted first
@@ -11767,60 +11820,66 @@ function d4dBoardNumbers(l,rows){
   return out;
 }
 function d4dBoardData(){
-  return leads.filter(function(l){ return !l.deleted && isD4DLead(l); }).map(function(l){
+  return leads.filter(function(l){ return !l.deleted && isD4DLead(l) && l.d4dStatus!=='mail_queued' && l.d4dStatus!=='mail_sent' && l.d4dStatus!=='muna' && d4dDateOK(l); }).map(function(l){
     var rows=(d4dBoardRows[l.id]&&d4dBoardRows[l.id].rows)||[];
     var nums=d4dBoardNumbers(l,rows);
-    return {l:l, rows:rows, nums:nums, stage:d4dBoardStage(rows,nums)};
-  }).filter(function(x){ return x.rows.length || x.nums.some(function(n){ return !n.wrong; }); });
+    return {l:l, rows:rows, nums:nums, col:d4dBoardColumn(l,rows,d4dBoardStage(rows,nums))};
+  }).filter(function(x){ return x.col; })
+    // oldest follow-up first; no date last
+    .sort(function(a,b){ var fa=a.l.followUpDate||'9999', fb=b.l.followUpDate||'9999'; return fa>fb?1:fa<fb?-1:0; });
 }
 function d4dBoardCardHTML(x){
-  var nums=x.nums.map(function(n,i){
-    return '<div style="font-size:11.5px;color:'+(n.wrong?'#b91c1c':'#334155')+';white-space:nowrap">'+(i+1)+'. '+esc(rvFmtPhone(n.n))+(n.wrong?' (wrong)':'')
+  var l=x.l, r=d4dReplies[l.id]||{};
+  var nums=x.nums.filter(function(n){ return !n.wrong; }).map(function(n){
+    return '<div style="font-size:11.5px;white-space:nowrap"><a href="tel:'+esc(n.n)+'" onclick="event.stopPropagation()" style="color:var(--accent)">'+esc(rvFmtPhone(n.n))+'</a>'
       +'<span style="color:#64748b"> &middot; '+n.texts+' text'+(n.texts===1?'':'s')+' &middot; '+n.calls+' call'+(n.calls===1?'':'s')+'</span></div>';
-  }).join('');
-  var next=x.rows.filter(function(r){ return r.status==='pending'||r.status==='sending'; }).sort(function(a,b){ return new Date(a.send_at)-new Date(b.send_at); })[0];
-  var nx=next && x.stage!=='replied' && x.stage!=='call' ? '<div style="font-size:11px;color:#075985;margin-top:3px">Next: '+(next.kind==='handoff'?'call hand-off':'text')+' '+esc(d4dBotFmt(next.send_at))+'</div>' : '';
-  return '<div onclick="openDetail('+x.l.id+')" style="background:var(--surface,#fff);border:1px solid var(--border,#e2e8f0);border-radius:8px;padding:8px;margin-top:7px;cursor:pointer">'
-    +'<div style="font-size:12.5px;font-weight:700">'+esc(x.l.address||'(no address)')+'</div>'
-    +'<div style="font-size:11.5px;color:#64748b;margin-bottom:3px">'+esc(x.l.name||'')+'</div>'+nums+nx
-    +(x.l.followUpDate?'<div style="font-size:11px;font-weight:700;color:'+(getFUStatus(x.l.followUpDate)==='overdue'?'#b91c1c':'#b45309')+';margin-top:3px">Follow up: '+esc(x.l.followUpDate)+'</div>':'')+(x.stage==='call'&&x.rows.some(function(r){ return r.kind==='handoff'&&r.status==='cancelled'; })?'<div style="font-size:11px;color:#b91c1c;margin-top:3px">Hand-off never ran</div>':'')+'</div>';
+  }).join('') || '<div style="font-size:11.5px;color:#b91c1c">No working number</div>';
+  var move='<select onclick="event.stopPropagation()" onchange="d4dSetCategory('+l.id+',this.value)" style="font-size:11px;padding:2px 4px;border:1px solid var(--border,#e2e8f0);border-radius:6px"><option value="">Move to...</option><option value="hot">Hot</option><option value="warm">Warm</option><option value="unknown">Unknown</option><option value="no">Not interested (hide)</option></select>';
+  return '<div onclick="openDetail('+l.id+')" style="background:var(--surface,#fff);border:1px solid var(--border,#e2e8f0);border-radius:8px;padding:8px;margin-top:7px;cursor:pointer">'
+    +'<div style="display:flex;gap:6px;align-items:flex-start">'+d4dCheckHTML(l.id)+'<div style="font-size:12.5px;font-weight:700;flex:1">'+esc(l.address||'(no address)')+'</div></div>'
+    +'<div style="font-size:11.5px;color:#64748b;margin-bottom:3px">'+esc(l.name||'')+'</div>'
+    +(r.text?'<div style="font-size:12px;background:var(--surface2,#f1f5f9);border-radius:6px;padding:5px 7px;margin:4px 0">&ldquo;'+esc(String(r.text).slice(0,140))+'&rdquo;</div>':'')
+    +nums
+    +(l.followUpDate?'<div style="font-size:11px;font-weight:700;color:'+(getFUStatus(l.followUpDate)==='overdue'?'#b91c1c':'#b45309')+';margin-top:3px">Follow up: '+esc(l.followUpDate)+'</div>':'')
+    +'<div style="display:flex;gap:6px;margin-top:6px;justify-content:space-between;align-items:center">'+move+d4dTrashHTML('lead',l.id)+'</div></div>';
 }
 function d4dBoardBodyHTML(){
-  var data=d4dBoardData(), texted=0, called=0, two=0;
-  data.forEach(function(x){ x.nums.forEach(function(n,i){ if(n.texts) texted++; if(n.calls) called++; }); if(x.nums.filter(function(n){ return n.texts; }).length>1) two++; });
-  var score=function(label,v){ return '<div style="border:1px solid var(--border,#e2e8f0);border-radius:10px;padding:8px 14px;background:var(--surface,#fff)"><div style="font-size:11.5px;color:#64748b">'+label+'</div><div style="font-size:21px;font-weight:800">'+v+'</div></div>'; };
+  var data=d4dBoardData();
   return (d4dBoardErr?'<div style="color:#b91c1c;font-size:12.5px;margin-bottom:8px">'+esc(d4dBoardErr)+'</div>':'')
-    +'<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">'+score('Numbers texted',texted)+score('Numbers called',called)+score('Leads texted on a 2nd number',two)+'</div>'
+    +d4dPickBarHTML()
     +'<div style="display:flex;gap:8px;overflow-x:auto;align-items:flex-start;padding-bottom:8px">'
     +D4DBOARD_COLS.map(function(c){
-      var list=data.filter(function(x){ return x.stage===c[0]; });
-      return '<div data-col="'+c[0]+'" style="flex:0 0 250px;background:var(--surface2,#f1f5f9);border-radius:10px;padding:8px;border-top:3px solid '+c[2]+'">'
-        +'<div style="font-size:12px;font-weight:800;color:'+c[2]+'">'+c[1]+' ('+list.length+')</div>'
-        +'<div style="max-height:520px;overflow-y:auto">'+(list.map(d4dBoardCardHTML).join('')||'<div style="font-size:12px;color:#94a3b8;padding:10px 0">None</div>')+'</div></div>';
+      var list=data.filter(function(x){ return x.col===c[0]; });
+      return '<div data-col="'+c[0]+'" style="flex:1 0 230px;background:var(--surface2,#f1f5f9);border-radius:10px;padding:8px;border-top:3px solid '+c[2]+'">'
+        +'<div style="font-size:13px;font-weight:800;color:'+c[2]+'">'+c[1]+' ('+list.length+')</div>'
+        +'<div style="max-height:560px;overflow-y:auto">'+(list.map(d4dBoardCardHTML).join('')||'<div style="font-size:12px;color:#94a3b8;padding:10px 0">None</div>')+'</div></div>';
     }).join('')+'</div>';
 }
 async function d4dBoardLoad(){
   var seq=++d4dBoardSeq;
-  try{
-    var ids=leads.filter(function(l){ return !l.deleted && isD4DLead(l); }).map(function(l){ return l.id; });
-    var r=await fetch(SUPABASE_URL+'/rest/v1/rpc/d4d_bot_status',{ method:'POST', headers:{ 'apikey':SUPABASE_KEY, 'Authorization':'Bearer '+sbAuthToken(), 'Content-Type':'application/json' }, body:JSON.stringify({lead_ids:ids}) });
+  var ids=leads.filter(function(l){ return !l.deleted && isD4DLead(l); }).map(function(l){ return l.id; });
+  var rpc=async function(name){
+    var r=await fetch(SUPABASE_URL+'/rest/v1/rpc/'+name,{ method:'POST', headers:{ 'apikey':SUPABASE_KEY, 'Authorization':'Bearer '+sbAuthToken(), 'Content-Type':'application/json' }, body:JSON.stringify({lead_ids:ids}) });
     if(!r.ok) throw new Error('status '+r.status);
-    var data=(await r.json())||{};
+    return (await r.json())||{};
+  };
+  try{
+    var out=await Promise.all([rpc('d4d_bot_status'),rpc('d4d_board_replies')]);
     if(seq!==d4dBoardSeq) return;
-    d4dBoardRows=data; d4dBoardErr='';
-    Object.keys(data).forEach(function(k){ var l=leads.find(function(y){ return y.id===+k; }); if(l && data[k].phones) l.phones=data[k].phones; });
-  }catch(e){ if(seq!==d4dBoardSeq) return; d4dBoardErr='Could not refresh the texting status. The boxes may be out of date.'; }
+    d4dBoardRows=out[0]; d4dReplies=out[1]; d4dBoardErr='';
+    Object.keys(out[0]).forEach(function(k){ var l=leads.find(function(y){ return y.id===+k; }); if(l && out[0][k].phones) l.phones=out[0][k].phones; });
+  }catch(e){ if(seq!==d4dBoardSeq) return; d4dBoardErr='Could not refresh replies. The boxes may be out of date.'; }
   var h=document.getElementById('d4dboard-body'); if(h && activeSection==='d4d' && d4dTab==='board') h.innerHTML=d4dBoardBodyHTML();
 }
 function renderD4DBoardTabHTML(){
   d4dBoardLoad();
   clearTimeout(d4dBoardTimer);
   d4dBoardTimer=setTimeout(function pollBoard(){ if(activeSection==='d4d'&&d4dTab==='board'){ d4dBoardLoad(); d4dBoardTimer=setTimeout(pollBoard,30000); } },30000);
-  return '<p style="font-size:12px;color:var(--text3);margin:-4px 0 12px">Each card moves by itself: 1st number text, follow-up, 2nd number, then a call. Updates every 30 seconds. Call counts come from the call circles on the lead.</p>'
+  return '<p style="font-size:12px;color:var(--text3);margin:-4px 0 12px">Sellers who replied, sorted into Hot, Warm and Unknown, plus who needs a call. Oldest follow-up first. Use Move to if a card is in the wrong box.</p>'
     +'<div id="d4dboard-body">'+d4dBoardBodyHTML()+'</div>';
 }
 function renderD4DLeadsTabHTML(){
-  var items = leads.filter(function(l){ return !l.deleted && l.needsReview && isD4DLead(l) && l.d4dStatus!=='mail_queued' && l.d4dStatus!=='mail_sent' && l.d4dStatus!=='muna' && !d4dIsHot(l); }).map(function(l){ return {kind:'lead', l:l}; })
+  var items = leads.filter(function(l){ return !l.deleted && l.needsReview && isD4DLead(l) && l.d4dStatus!=='mail_queued' && l.d4dStatus!=='mail_sent' && l.d4dStatus!=='muna' && !d4dIsHot(l) && d4dDateOK(l); }).map(function(l){ return {kind:'lead', l:l}; })
     .sort(function(a,b){ return ((b.l.reviewSentAt||b.l.updatedAt||'') > (a.l.reviewSentAt||a.l.updatedAt||'')) ? 1 : -1; });
   return rvBulkBarHTML(items)+rvTableHTML(items,'&#128663;','No D4D leads yet — click &#9889; Scan Now');
 }
@@ -11831,17 +11890,16 @@ function renderD4DLeadsTabHTML(){
 function d4dIsHot(l){ return !!l && l.d4dStatus==='hot' || (isD4DRow(l) && !!l.followUpDate && l.d4dStatus!=='mail_queued' && l.d4dStatus!=='mail_sent' && l.d4dStatus!=='muna'); }
 // Once a lead has been texted it leaves Hot Leads; the Board tracks it from there.
 function d4dTexted(l){ return plGet(l).some(function(n){ return +n.texts>0; }); }
-function d4dHotList(){ return leads.filter(function(l){ return !l.deleted && d4dIsHot(l) && !d4dTexted(l); }); }
 async function d4dSendHot(id){
   var l=leads.find(function(x){return x.id===id;});
   if(!l){ showToast('Lead not found','error'); return; }
-  if(d4dTexted(l)){ showToast('Already texted. Find it on the Board.','error'); return; }
   l.d4dStatus='hot';
+  d4dSetCategory(id,'hot');
   l.activityLog=(l.activityLog||[]).concat([{ at:new Date().toISOString(), by:(currentUser&&currentUser.name)||'Me', note:'Sent to D4D Hot Leads', type:'Hot Lead' }]);
   save(); d4dRefreshTab(); if(activeSection!=='d4d') render();
   var ok=await saveLeadToSupabase(l);
   if(!ok) showToast('Cloud sync failed -- check your connection','error');
-  else showToast('Moved to the 🔥 Hot Leads tab','success');
+  else showToast('On the Board under Hot','success');
 }
 async function d4dUnhot(id){
   var l=leads.find(function(x){return x.id===id;});
@@ -11861,42 +11919,6 @@ async function d4dSetFollowUp(id,val){
   var ok=await saveLeadToSupabase(l);
   if(!ok) showToast('Cloud sync failed -- check your connection','error');
 }
-function d4dHotFollowUpHTML(hot){
-  var withFU=hot.filter(function(l){return l.followUpDate;}).sort(function(a,b){return a.followUpDate>b.followUpDate?1:-1;});
-  function item(l){
-    var d=daysDiff(l.followUpDate);
-    var lbl=d<0?Math.abs(d)+'d overdue':d===0?'Today':d===1?'Tomorrow':'In '+d+'d';
-    var ph=l.phone?String(l.phone).split('/')[0].trim():'';
-    return '<div class="followup-item" onclick="openDetail('+l.id+')" style="cursor:pointer">'
-      +'<div class="followup-item-addr" style="margin:0 0 3px">'+esc(l.address||l.name||'&#8212;')+botIconHTML(l)+'</div>'
-      +'<div class="followup-item-meta"><span>'+esc(l.name||'')+'</span>'+(ph?'<a href="tel:'+esc(ph.replace(/[^\d+]/g,''))+'" onclick="event.stopPropagation()" style="color:var(--accent);text-decoration:none">'+esc(ph)+'</a>':'')+'</div>'
-      +'<div class="followup-item-date">'+l.followUpDate+' &middot; '+lbl+'</div>'
-      +(l.notes?'<div style="font-size:11px;color:var(--text3);margin-top:2px">'+esc(l.notes.substring(0,80))+(l.notes.length>80?'&#8230;':'')+'</div>':'')
-      +'</div>';
-  }
-  function card(title,items,hColor,hBg,icon){
-    return '<div class="followup-group"><div class="followup-group-header" style="background:'+hBg+';color:'+hColor+'"><span>'+icon+' '+title+'</span>'
-      +'<span style="background:'+hColor+';color:#fff;border-radius:10px;padding:1px 8px;font-size:11px">'+items.length+'</span></div>'
-      +'<div style="max-height:360px;overflow-y:auto">'+(items.length?items.map(item).join(''):'<div class="followup-empty">None</div>')+'</div></div>';
-  }
-  function by(st){ return withFU.filter(function(l){return getFUStatus(l.followUpDate)===st;}); }
-  return '<div style="font-size:13px;font-weight:700;margin:0 0 10px">&#128197; Hot Lead Follow-Ups</div>'
-    +'<div class="followup-grid" style="margin-bottom:16px">'
-    +card('Overdue',by('overdue'),'#dc2626','#fee2e2','&#128308;')
-    +card('Due Today',by('today'),'#b45309','#fef3c7','&#128993;')
-    +card('Next 3 Days',by('soon'),'#0d9488','#f0fdfa','&#128994;')
-    +'</div>';
-}
-function renderD4DHotTabHTML(){
-  var items=d4dHotList().map(function(l){ return {kind:'lead', l:l}; })
-    .sort(function(a,b){
-      var fa=a.l.followUpDate||'9999', fb=b.l.followUpDate||'9999';
-      return fa>fb?1:fa<fb?-1:0;
-    });
-  return '<p style="font-size:12px;color:var(--text3);margin:-4px 0 12px">Leads you sent with <b>Send Hot Lead</b>. Set a follow-up date on a row (or in Open &rarr; Edit) and it appears in the board below. These stay in D4D &mdash; they do not go to the CRM Tasks or Follow-Ups tabs.</p>'
-    +d4dHotFollowUpHTML(items.map(function(i){return i.l;}))
-    +rvBulkBarHTML(items)+rvTableHTML(items,'&#128293;','No hot leads yet — click &#128293; Send Hot Lead on a D4D lead');
-}
 // ✉️ Send Mail sub-tab: D4D properties (leads AND tasks — a D4D lead can be converted to a Task
 // via Send to Task) queued for a direct-mail postcard/letter. Queueing PULLS the item out of
 // wherever it currently lives (D4D Leads, Review, Tasks, Follow-Ups) — it lives ONLY here until
@@ -11904,6 +11926,7 @@ function renderD4DHotTabHTML(){
 function renderD4DMailTabHTML(){
   var items = leads.filter(function(l){ return !l.deleted && (l.d4dStatus==='mail_queued' || l.d4dStatus==='mail_sent'); }).map(function(l){ return {kind:'lead', l:l}; })
     .concat(jvLeads.filter(function(l){ return !l.deleted && (l.d4dStatus==='mail_queued' || l.d4dStatus==='mail_sent'); }).map(function(l){ return {kind:'task', l:l}; }))
+    .filter(function(i){ return d4dDateOK(i.l); })
     .sort(function(a,b){ return (a.l.d4dStatus==='mail_sent'?1:0) - (b.l.d4dStatus==='mail_sent'?1:0); });
   return '<p style="font-size:12px;color:var(--text3);margin:-4px 0 12px">Queued from a D4D lead or task (via the &#9993; Send Mail button) — start with a CSV of the mailing addresses for your mail house/postcard service. Select properties, then <b>Download Mailing List</b>. Once postcards go out, select them again and click <b>Mark Mail Sent</b> to track it. <b>Remove</b> sends it back to where it came from.</p>'
     +d4dMailBulkBarHTML(items)+d4dMailTableHTML(items);
@@ -11959,16 +11982,16 @@ function d4dMailRowHTML(item){
   return '<tr>'
     +'<td onclick="event.stopPropagation()" style="text-align:center"><input type="checkbox" class="rv-cb" data-kind="'+kind+'" data-id="'+l.id+'"'+(reviewSel.has(rvKey(kind,l.id))?' checked':'')+' onclick="rvToggle(\''+kind+'\','+l.id+',this.checked)"></td>'
     +'<td onclick="'+openFn+'" style="cursor:pointer">'+typeTag+'<a href="'+esc(mapHref)+'" target="_blank" rel="noopener" onclick="event.stopPropagation()" style="color:#2563eb;text-decoration:underline;font-weight:600">'+esc(addr)+'</a> '+pwIcon(addr)+'</td>'
-    +'<td style="font-size:12.5px">'+esc(p.city||'&mdash;')+'</td>'
-    +'<td style="font-size:12.5px">'+esc(p.state||'&mdash;')+'</td>'
-    +'<td style="font-size:12.5px">'+esc(p.zip||'&mdash;')+'</td>'
+    +'<td style="font-size:12.5px">'+(esc(p.city||'')||'&mdash;')+'</td>'
+    +'<td style="font-size:12.5px">'+(esc(p.state||'')||'&mdash;')+'</td>'
+    +'<td style="font-size:12.5px">'+(esc(p.zip||'')||'&mdash;')+'</td>'
     +'<td>'+badge+'</td>'
     +'<td onclick="event.stopPropagation()" style="white-space:nowrap">'
       +(sent
         ? '<button class="btn btn-secondary btn-sm" onclick="d4dUnmarkMailSent(\''+kind+'\','+l.id+')" title="Undo — mark as queued again">Undo Sent</button> '
         : '<button class="btn btn-green btn-sm" onclick="d4dMarkMailSent(\''+kind+'\','+l.id+')" title="Mark this postcard/letter as mailed">&#9989; Mark Mail Sent</button> ')
       +'<button class="btn btn-sm" onclick="d4dQueueForMuna(\''+kind+'\','+l.id+')" title="Send this property to Muna" style="background:#fff7ed;color:#c2410c;border:1px solid #fdba74;font-weight:700">&#10145;&#65039; Muna</button> '
-      +'<button class="btn btn-danger btn-sm" onclick="d4dRemoveFromMailQueue(\''+kind+'\','+l.id+')" title="Take this off the mail list">Remove</button>'
+      +'<button class="btn btn-danger btn-sm" onclick="d4dRemoveFromMailQueue(\''+kind+'\','+l.id+')" title="Take this off the mail list">Remove</button> '+d4dTrashHTML(kind,l.id)+''
     +'</td>'
   +'</tr>';
 }
@@ -11987,6 +12010,7 @@ function d4dMailBulkBarHTML(items){
       +'<button id="d4d-mail-csv-btn" class="btn btn-primary btn-sm" onclick="d4dMailExportSelected()" disabled style="font-weight:700">&#11015; Download Mailing List (CSV)</button>'
       +'<button id="d4d-mail-sent-btn" class="btn btn-green btn-sm" onclick="d4dMarkMailSentSelected()" disabled style="font-weight:700">&#9989; Mark Mail Sent</button>'
       +'<button id="d4d-muna-btn" class="btn btn-sm" onclick="d4dMunaSendSelected()" disabled style="font-weight:700;background:#fff7ed;color:#c2410c;border:1px solid #fdba74">&#10145;&#65039; Send to Muna</button>'
+      +'<button id="rv-delete-btn" class="btn btn-danger btn-sm" onclick="rvDeleteSelected()" disabled style="font-weight:700">&#128465; Delete selected</button>'
       +'<button id="d4d-mail-remove-btn" class="btn btn-danger btn-sm" onclick="d4dRemoveFromMailQueueSelected()" disabled style="font-weight:700">&#128465; Remove selected</button>'
       +'<button class="btn btn-secondary btn-sm" onclick="rvClearSel()">Clear</button>'
     +'</div>';
@@ -12136,10 +12160,10 @@ function d4dMunaRowHTML(item,inBox){
     +'<td onclick="'+openFn+'" style="cursor:pointer">'+typeTag+'<a href="'+esc(mapHref)+'" target="_blank" rel="noopener" onclick="event.stopPropagation()" style="color:#2563eb;text-decoration:underline;font-weight:600">'+esc(addr)+'</a> '+pwIcon(addr)+'</td>'
     +'<td style="font-size:12.5px">'+ownerHtml+'</td>'
     +(inBox?'<td style="font-size:12.5px;white-space:nowrap">'+esc((l.phone||'').trim()||'—')+'</td>':'')
-    +'<td style="font-size:12.5px">'+esc(p.city||'&mdash;')+'</td>'
-    +'<td style="font-size:12.5px">'+esc(p.state||'&mdash;')+'</td>'
-    +'<td style="font-size:12.5px">'+esc(p.zip||'&mdash;')+'</td>'
-    +'<td onclick="event.stopPropagation()" style="white-space:nowrap"><button class="btn btn-danger btn-sm" onclick="d4dRemoveFromMuna(\''+kind+'\','+l.id+')" title="Take this back out of Send to Muna">Remove</button></td>'
+    +'<td style="font-size:12.5px">'+(esc(p.city||'')||'&mdash;')+'</td>'
+    +'<td style="font-size:12.5px">'+(esc(p.state||'')||'&mdash;')+'</td>'
+    +'<td style="font-size:12.5px">'+(esc(p.zip||'')||'&mdash;')+'</td>'
+    +'<td onclick="event.stopPropagation()" style="white-space:nowrap"><button class="btn btn-danger btn-sm" onclick="d4dRemoveFromMuna(\''+kind+'\','+l.id+')" title="Take this back out of Send to Muna">Remove</button> '+d4dTrashHTML(kind,l.id)+'</td>'
   +'</tr>';
 }
 var d4dMunaOpen={};
@@ -12220,7 +12244,7 @@ function d4dMunaPendingYes(){
   showToast('Filed '+moved.length+' lead'+(moved.length!==1?'s':'')+' under '+d4dMunaFmtDate(pend.day),'success');
 }
 function renderD4DMunaTabHTML(){
-  var all=d4dMunaAllItems();
+  var all=d4dMunaAllItems().filter(function(i){ return d4dDateOK(i.l); });
   var ready=all.filter(function(it){ return !it.l.munaSentAt; });
   var sent=all.filter(function(it){ return !!it.l.munaSentAt; });
   var intro='<p style="font-size:12px;color:var(--text3);margin:-4px 0 12px">Tick the leads you want to send, then click <b>Send to Muna</b>: it downloads a CSV (Full Name + Full Address) and opens a Gmail draft. Leads you have sent are filed below in one box per day. <b>Remove</b> puts a lead back where it came from.</p>';
@@ -12228,6 +12252,7 @@ function renderD4DMunaTabHTML(){
     '<div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;background:var(--bg2,#f8fafc);border:1px solid var(--border,#e2e8f0);border-radius:10px;padding:10px 14px;margin-bottom:12px">'
       +'<span id="rv-bulk-count" style="font-size:13px;font-weight:600;color:var(--text2)">0 selected</span>'
       +'<button id="d4d-muna-csv-btn" class="btn btn-sm" onclick="d4dMunaSendCsv()" disabled style="font-weight:700;background:#c2410c;color:#fff;border:1px solid #c2410c">&#128232; Send to Muna (CSV + Gmail)</button>'
+      +'<button id="rv-delete-btn" class="btn btn-danger btn-sm" onclick="rvDeleteSelected()" disabled style="font-weight:700">&#128465; Delete selected</button>'
       +'<button id="d4d-muna-remove-btn" class="btn btn-danger btn-sm" onclick="d4dMunaRemoveSelected()" disabled style="font-weight:700">&#128465; Remove selected</button>'
       +'<button class="btn btn-secondary btn-sm" onclick="rvClearSel()">Clear</button>'
     +'</div>';
@@ -13341,8 +13366,8 @@ function d4dBotCell(rows,step,kind){
 function d4dBotTabRowsHTML(){
   // follow-up date lives on the lead; soonest/overdue first, leads without a date last
   var fuOf=function(x){ var l=leads.find(function(y){return y.id===x.lead_id;}); return (l&&l.followUpDate)||''; };
-  var list=(d4dBotList||[]).slice().sort(function(a,b){ var fa=fuOf(a)||'9999', fb=fuOf(b)||'9999'; return fa>fb?1:fa<fb?-1:0; });
-  if(!list.length) return '<tr><td colspan="8" style="padding:24px;text-align:center;color:var(--text3)">No leads in the text bot yet. Tick leads in the Leads tab and press D4D Text Bot.</td></tr>';
+  var list=(d4dBotList||[]).filter(function(x){ var l=leads.find(function(y){return y.id===x.lead_id;}); return !(l&&l.deleted) && d4dDateOK(l); }).sort(function(a,b){ var fa=fuOf(a)||'9999', fb=fuOf(b)||'9999'; return fa>fb?1:fa<fb?-1:0; });
+  if(!list.length) return '<tr><td colspan="9" style="padding:24px;text-align:center;color:var(--text3)">No leads in the text bot yet. Tick leads in the Leads tab and press D4D Text Bot.</td></tr>';
   return list.map(function(x){
     var rows=x.rows, rep=rows.some(function(q){return q.status==='cancelled'&&/replied/i.test(q.note||'');});
     var ho=rows.some(function(q){return q.kind==='handoff'&&q.status==='sent';});
@@ -13352,14 +13377,14 @@ function d4dBotTabRowsHTML(){
       : rows.some(function(q){return q.status==='failed';})?'<span style="color:#b91c1c;font-weight:800">&#9888; Problem</span>'
       : rows.some(function(q){return q.status==='pending'||q.status==='sending';})?'<span style="color:#075985;font-weight:800">Waiting</span>'
       : '<span style="color:#475569">Done</span>';
-    return '<tr><td style="padding:8px 10px"><b>'+esc(x.name||'')+'</b><br><span style="font-size:12px;color:var(--text2)">'+esc(x.address||'')+'</span></td>'
+    return '<tr><td style="padding:8px 6px;text-align:center">'+d4dCheckHTML(x.lead_id)+'</td><td style="padding:8px 10px"><b>'+esc(x.name||'')+'</b><br><span style="font-size:12px;color:var(--text2)">'+esc(x.address||'')+'</span></td>'
       +'<td style="padding:8px 10px;white-space:nowrap">'+esc(rvFmtPhone(x.phone))+'</td>'
       +'<td style="padding:8px 10px">'+d4dBotCell(rows,1)+'</td>'
       +'<td style="padding:8px 10px">'+d4dBotCell(rows,2)+'</td>'
       +'<td style="padding:8px 10px">'+(hasT3?'Text 3<br>'+d4dBotCell(rows,3):d4dBotCell(rows,3,'handoff'))+'</td>'
       +'<td style="padding:8px 10px;white-space:nowrap">'+(fuOf(x)?followUpChip(fuOf(x)):'<span style="color:var(--text4)">&#8212;</span>')+'</td>'
       +'<td style="padding:8px 10px">'+stat+'</td>'
-      +'<td style="padding:8px 10px"><button class="btn btn-secondary btn-sm" onclick="openDetail('+x.lead_id+')">Open</button></td></tr>';
+      +'<td style="padding:8px 10px"><button class="btn btn-secondary btn-sm" onclick="openDetail('+x.lead_id+')">Open</button> '+d4dTrashHTML('lead',x.lead_id)+'</td></tr>';
   }).join('');
 }
 function renderD4DBotTabHTML(){
@@ -13367,7 +13392,7 @@ function renderD4DBotTabHTML(){
   clearTimeout(d4dBotListTimer);
   d4dBotListTimer=setTimeout(function pollBot(){ if(activeSection==='d4d'&&d4dTab==='bot'){ d4dBotLoadList(); d4dBotListTimer=setTimeout(pollBot,30000); } },30000);
   return '<p style="font-size:12px;color:var(--text3);margin:-4px 0 12px">Every lead in the D4D text bot. Text 1 goes out when you queue it (9:30am-7pm NY), text 2 about 24 hours later, then the hand-off to the assigned teammate 24 hours after text 2 if the seller never replied. A reply cancels the rest and the Seller Bot takes over. Updates every 30 seconds.</p>'
-    +'<div class="table-container"><div class="table-wrap"><table><thead><tr><th>Lead</th><th>Phone</th><th>Text 1</th><th>Text 2</th><th>Hand-off</th><th>Follow-up</th><th>Status</th><th></th></tr></thead><tbody id="d4dbot-tab-body">'+d4dBotTabRowsHTML()+'</tbody></table></div></div>';
+    +''+d4dPickBarHTML()+'<div class="table-container"><div class="table-wrap"><table><thead><tr><th style="width:30px"></th><th>Lead</th><th>Phone</th><th>Text 1</th><th>Text 2</th><th>Hand-off</th><th>Follow-up</th><th>Status</th><th></th></tr></thead><tbody id="d4dbot-tab-body">'+d4dBotTabRowsHTML()+'</tbody></table></div></div>';
 }
 function d4dBotRefreshSoon(){ if(d4dBotTimer) return; d4dBotTimer=setTimeout(function(){ d4dBotTimer=null; d4dBotRefresh(); },400); }
 async function d4dBotRefresh(){
@@ -14987,7 +15012,7 @@ function renderDetailModal(){
           <button class="btn btn-secondary btn-sm" onclick="sendToReview('lead',${l.id})">&#128203; Review</button>
           ${assignBtnHTML(l)}
           ${d4dOrigin(l)&&!d4dIsHot(l)
-            ? `<button class="btn btn-sm" onclick="closeModal();d4dSendHot(${l.id})" title="Move this lead to the D4D Hot Leads tab" style="background:#fee2e2;color:#dc2626;border:1px solid #fca5a5;font-weight:700">&#128293; Send Hot Lead</button>`
+            ? `<button class="btn btn-sm" onclick="closeModal();d4dSendHot(${l.id})" title="Put this lead under Hot on the D4D Board" style="background:#fee2e2;color:#dc2626;border:1px solid #fca5a5;font-weight:700">&#128293; Send Hot Lead</button>`
             : `<button class="btn btn-sm" onclick="sendLeadToTask(${l.id})" title="Move this lead into the Tasks tab" style="background:#ede9fe;color:#7c3aed;border:1px solid #c4b5fd;font-weight:700">&#9989; Send to ${d4dOrigin(l)?'CRM ':''}Task</button>`}
           ${d4dOrigin(l)&&l.d4dStatus!=='mail_queued'&&l.d4dStatus!=='mail_sent' && l.d4dStatus!=='muna'?'<button class="btn btn-sm" onclick="d4dSendMailFromModal(\'lead\','+l.id+')" title="Queue this property for a direct-mail postcard/letter — moves it to the ✉️ Send Mail tab" style="background:#fdf4ff;color:#a21caf;border:1px solid #e9d5ff;font-weight:700">&#9993; Send Mail</button>':''}
           ${d4dOrigin(l)&&l.d4dStatus!=='muna'?'<button class="btn btn-sm" onclick="d4dSendMunaFromModal(\'lead\','+l.id+')" title="Send this property to Muna — moves it to the Send to Muna tab" style="background:#fff7ed;color:#c2410c;border:1px solid #fdba74;font-weight:700">&#10145;&#65039; Send to Muna</button>':''}
