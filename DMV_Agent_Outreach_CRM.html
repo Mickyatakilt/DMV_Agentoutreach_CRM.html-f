@@ -11613,7 +11613,7 @@ function renderReviewTab(){
 }
 // Dedicated Driving-for-Dollars SECTION (left-sidebar item, not a tab): only D4D auto-scan leads,
 // plus the ⚡ Scan Now button, the Google-budget banner, and the "no qualified leads" messaging.
-function d4dSetTab(t){ d4dTab=t; reviewSel.clear(); renderD4DSection(); }
+function d4dSetTab(t){ d4dPanelClose(); d4dTab=t; reviewSel.clear(); renderD4DSection(); }
 // Manual "+ Add Lead" in the D4D section: same form as DMV Leads, but tagged D4D so it lands in D4D Leads (never DMV Leads).
 function openAddD4D(){ openAdd(); modalLead.leadSource='D4D Auto-Scan'; modalLead.nationwide=''; modalLead.needsReview=true; renderEditModal(); }
 // ---- D4D scrape history: filter bar (range buttons + From/To) + last-scrape line + daily list ----
@@ -11756,7 +11756,7 @@ function d4dPickBarHTML(){
     +'<button class="btn btn-secondary btn-sm" onclick="rvClearSel()">Clear</button></div>';
 }
 // ---- D4D Board: who replied, and who needs a call ----
-var D4DBOARD_COLS=[['hot','Hot','#dc2626'],['warm','Warm','#b45309'],['unknown','Unknown','#64748b'],['call','Need call','#0369a1']];
+var D4DBOARD_COLS=[['hot','Hot','#dc2626'],['warm','Warm','#b45309'],['cold','Cold','#2563eb'],['unknown','Unknown','#64748b'],['call','Need call','#0f766e']];
 var d4dReplies={}; // lead id -> {category, source, text, at} from the d4d_board_replies RPC
 var D4D_NO_RE=/opt.?out|DND|said no|not interested|wrong number|lead was removed/i;
 // Which column a lead belongs in; '' = not on the Board (said no, or nothing to act on yet).
@@ -11772,12 +11772,75 @@ function d4dBoardColumn(l,rows,stage){
   if(!texted && l.d4dStatus==='hot') return 'unknown'; // the old Hot Leads tab
   return '';
 }
+function d4dBoardRepaint(){ var h=document.getElementById('d4dboard-body'); if(h) h.innerHTML=d4dBoardBodyHTML(); }
+function d4dColdClose(){ var m=document.getElementById('d4d-cold'); if(m) m.remove(); d4dBoardRepaint(); }
+function d4dColdAsk(id){
+  var l=leads.find(function(x){return x.id===id;}); if(!l) return;
+  var old=document.getElementById('d4d-cold'); if(old) old.remove();
+  var m=document.createElement('div'); m.id='d4d-cold';
+  m.style.cssText='position:fixed;inset:0;z-index:100001;background:rgba(15,23,42,.45);display:flex;align-items:center;justify-content:center';
+  m.innerHTML='<div style="background:var(--surface,#fff);border-radius:12px;padding:18px;width:300px;max-width:90vw"><b>Move to Cold</b>'
+    +'<div style="font-size:12px;color:#64748b;margin:4px 0 10px">'+esc(l.address||'')+'</div>'
+    +'<label style="font-size:12px;font-weight:700">Follow up on</label>'
+    +'<input type="date" id="d4d-cold-date" min="'+d4dHistTodayET()+'" style="display:block;width:100%;margin:4px 0 12px;padding:6px;border:1px solid var(--border,#e2e8f0);border-radius:6px">'
+    +'<div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn btn-secondary btn-sm" onclick="d4dColdClose()">Cancel</button><button class="btn btn-primary btn-sm" onclick="d4dColdSave('+id+')">Save</button></div></div>';
+  document.body.appendChild(m);
+}
+async function d4dColdSave(id){
+  var l=leads.find(function(x){return x.id===id;}); if(!l) return;
+  var d=document.getElementById('d4d-cold-date').value;
+  if(!d || d<d4dHistTodayET()){ showToast('Pick a follow-up date (today or later)','error'); return; }
+  l.followUpDate=d;
+  l.activityLog=(l.activityLog||[]).concat([{ at:new Date().toISOString(), by:(currentUser&&currentUser.name)||'Me', note:'Moved to Cold, follow-up '+d, type:'Follow-Up Set' }]);
+  save(); d4dColdClose();
+  if(!(await saveLeadToSupabase(l))){ showToast('Cloud sync failed -- check your connection','error'); return; }
+  await d4dSetCategory(id,'cold',true);
+  d4dPanelRefresh(id);
+}
+// ---- Follow-ups due (today or overdue) for sorted sellers, above the columns ----
+function d4dDueHTML(data){
+  var t=d4dHistTodayET(), label={hot:'Hot',warm:'Warm',cold:'Cold'};
+  var due=data.filter(function(x){ return label[x.col] && x.l.followUpDate && x.l.followUpDate<=t; });
+  return '<div style="border:1px solid #fca5a5;background:var(--surface,#fff);border-radius:10px;padding:8px 12px;margin-bottom:12px">'
+    +'<div style="font-size:13px;font-weight:800;color:#b91c1c">Follow-ups due ('+due.length+')</div>'
+    +(due.length?'<div style="max-height:160px;overflow-y:auto">'+due.map(function(x){
+      return '<div onclick="d4dPanelOpen('+x.l.id+')" style="display:flex;gap:8px;justify-content:space-between;font-size:12.5px;padding:5px 0;border-top:1px solid var(--border,#e2e8f0);cursor:pointer"><span><b>'+label[x.col]+'</b> &middot; '+esc(x.l.address||'')+'</span><span style="white-space:nowrap;color:'+(x.l.followUpDate<t?'#b91c1c':'#b45309')+'">'+esc(x.l.followUpDate)+'</span></div>';
+    }).join('')+'</div>':'<div style="font-size:12px;color:#94a3b8">Nothing due</div>')+'</div>';
+}
+// ---- Side panel: everything about one lead ----
+var d4dPanelId=null;
+function d4dPanelClose(){ d4dPanelId=null; var p=document.getElementById('d4d-panel'); if(p) p.remove(); }
+function d4dPanelRefresh(id){ if(d4dPanelId===id) d4dPanelOpen(id); }
+async function d4dPanelDate(id,v){ await d4dSetFollowUp(id,v); d4dBoardRepaint(); d4dPanelRefresh(id); }
+function d4dPanelOpen(id){
+  var l=leads.find(function(x){return x.id===id;}); if(!l) return;
+  closeModal(); d4dPanelClose(); d4dPanelId=id;
+  var r=d4dReplies[id]||{}, rows=(d4dBoardRows[id]&&d4dBoardRows[id].rows)||[];
+  var sec=function(t,h){ return '<div class="detail-section"><div class="detail-section-title">'+t+'</div>'+h+'</div>'; };
+  var phones=d4dBoardNumbers(l,rows).map(function(n){ return '<div style="font-size:13px;padding:2px 0"><a href="tel:'+esc(n.n)+'">'+esc(rvFmtPhone(n.n))+'</a>'+(n.wrong?' <span style="color:#b91c1c">(wrong)</span>':'')+' <span style="color:#64748b">&middot; '+n.texts+' texts &middot; '+n.calls+' calls</span></div>'; }).join('')||'<div style="font-size:12px;color:#64748b">No phone</div>';
+  var log=(l.activityLog||[]).slice(-15).reverse().map(function(a){ return '<div style="font-size:12px;padding:4px 0;border-top:1px solid var(--border,#e2e8f0)">'+esc(a.note||a.type||'')+'<div style="color:#94a3b8;font-size:11px">'+esc(a.by||'')+' &middot; '+esc(fmtSmsTime(a.at))+'</div></div>'; }).join('')||'<div style="font-size:12px;color:#64748b">Nothing yet</div>';
+  var p=document.createElement('div'); p.id='d4d-panel';
+  p.style.cssText='position:fixed;top:0;right:0;bottom:0;width:440px;max-width:100vw;z-index:100000;background:var(--surface,#fff);border-left:1px solid var(--border,#e2e8f0);box-shadow:-8px 0 30px rgba(0,0,0,.18);overflow-y:auto;padding:14px';
+  p.innerHTML='<style>#d4d-panel #ghl-sms-input,#d4d-panel #ghl-sms-input + div,#d4d-panel #ghl-sms-status{display:none !important}#d4d-panel #ghl-sms-send,#d4d-panel #ghl-sms-send ~ button{display:none !important}</style>'
+    +'<div style="display:flex;gap:8px;align-items:flex-start"><div style="flex:1"><div style="font-size:16px;font-weight:800">'+esc(l.address||'')+'</div><div style="font-size:12.5px;color:#64748b">'+esc(l.name||'')+'</div></div><button class="btn btn-secondary btn-sm" onclick="d4dPanelClose()">&#10005;</button></div>'
+    +(r.text?'<div style="font-size:13px;background:var(--surface2,#f1f5f9);border-radius:8px;padding:8px;margin:8px 0">Last reply: &ldquo;'+esc(r.text)+'&rdquo;</div>':'')
+    +'<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:10px 0;font-size:12.5px">Follow up <input type="date" value="'+esc(l.followUpDate||'')+'" onchange="d4dPanelDate('+id+',this.value)">'
+      +'<select onchange="d4dSetCategory('+id+',this.value)"><option value="">Move to...</option><option value="hot">Hot</option><option value="warm">Warm</option><option value="cold">Cold</option><option value="unknown">Unknown</option></select>'
+      +'<button class="btn btn-secondary btn-sm" onclick="d4dPanelClose();openDetail('+id+')">Open full lead</button></div>'
+    +sec('Phones',phones)
+    +ghlSmsSlotHTML('lead',id)
+    +(l.notes?sec('Notes','<div style="font-size:12.5px;white-space:pre-wrap">'+esc(l.notes)+'</div>'):'')
+    +sec('Activity',log);
+  document.body.appendChild(p);
+  mountGhlSms('lead',id);
+}
 async function d4dBackToLeads(id){ await d4dSetCategory(id,'clear'); await d4dUnhot(id); }
-async function d4dSetCategory(id,cat){
+async function d4dSetCategory(id,cat,dateOk){
   if(!cat) return;
+  if(cat==='cold' && !dateOk){ d4dColdAsk(id); return; }  // Cold always needs a follow-up date
   var prev=d4dReplies[id];
   d4dReplies[id]=Object.assign({},prev,{category:cat==='clear'?null:cat,source:'person'});
-  var h=document.getElementById('d4dboard-body'); if(h) h.innerHTML=d4dBoardBodyHTML();
+  d4dBoardRepaint();
   try{
     var r=await fetch(SUPABASE_URL+'/rest/v1/rpc/d4d_set_reply_class',{ method:'POST', headers:{ 'apikey':SUPABASE_KEY, 'Authorization':'Bearer '+sbAuthToken(), 'Content-Type':'application/json' }, body:JSON.stringify({p_lead_id:id,p_category:cat}) });
     if(!r.ok) throw new Error('status '+r.status);
@@ -11836,8 +11899,8 @@ function d4dBoardCardHTML(x){
     return '<div style="font-size:11.5px;white-space:nowrap"><a href="tel:'+esc(n.n)+'" onclick="event.stopPropagation()" style="color:var(--accent)">'+esc(rvFmtPhone(n.n))+'</a>'
       +'<span style="color:#64748b"> &middot; '+n.texts+' text'+(n.texts===1?'':'s')+' &middot; '+n.calls+' call'+(n.calls===1?'':'s')+'</span></div>';
   }).join('') || '<div style="font-size:11.5px;color:#b91c1c">No working number</div>';
-  var move='<select onclick="event.stopPropagation()" onchange="d4dSetCategory('+l.id+',this.value)" style="font-size:11px;padding:2px 4px;border:1px solid var(--border,#e2e8f0);border-radius:6px"><option value="">Move to...</option><option value="hot">Hot</option><option value="warm">Warm</option><option value="unknown">Unknown</option><option value="no">Not interested (hide)</option></select>';
-  return '<div onclick="openDetail('+l.id+')" style="background:var(--surface,#fff);border:1px solid var(--border,#e2e8f0);border-radius:8px;padding:8px;margin-top:7px;cursor:pointer">'
+  var move='<select aria-label="Move to" onclick="event.stopPropagation()" onchange="d4dSetCategory('+l.id+',this.value)" style="font-size:11px;padding:2px 4px;border:1px solid var(--border,#e2e8f0);border-radius:6px"><option value="">Move to...</option><option value="hot">Hot</option><option value="warm">Warm</option><option value="cold">Cold</option><option value="unknown">Unknown</option></select>';
+  return '<div onclick="d4dPanelOpen('+l.id+')" style="background:var(--surface,#fff);border:1px solid var(--border,#e2e8f0);border-radius:8px;padding:8px;margin-top:7px;cursor:pointer">'
     +'<div style="display:flex;gap:6px;align-items:flex-start">'+d4dCheckHTML(l.id)+'<div style="font-size:12.5px;font-weight:700;flex:1">'+esc(l.address||'(no address)')+'</div></div>'
     +'<div style="font-size:11.5px;color:#64748b;margin-bottom:3px">'+esc(l.name||'')+'</div>'
     +(r.text?'<div style="font-size:12px;background:var(--surface2,#f1f5f9);border-radius:6px;padding:5px 7px;margin:4px 0">&ldquo;'+esc(String(r.text).slice(0,140))+'&rdquo;</div>':'')
@@ -11848,6 +11911,7 @@ function d4dBoardCardHTML(x){
 function d4dBoardBodyHTML(){
   var data=d4dBoardData();
   return (d4dBoardErr?'<div style="color:#b91c1c;font-size:12.5px;margin-bottom:8px">'+esc(d4dBoardErr)+'</div>':'')
+    +d4dDueHTML(data)
     +d4dPickBarHTML()
     +'<div style="display:flex;gap:8px;overflow-x:auto;align-items:flex-start;padding-bottom:8px">'
     +D4DBOARD_COLS.map(function(c){
@@ -11878,7 +11942,7 @@ function renderD4DBoardTabHTML(){
   d4dBoardLoad();
   clearTimeout(d4dBoardTimer);
   d4dBoardTimer=setTimeout(function pollBoard(){ if(activeSection==='d4d'&&d4dTab==='board'){ d4dBoardLoad(); d4dBoardTimer=setTimeout(pollBoard,30000); } },30000);
-  return '<p style="font-size:12px;color:var(--text3);margin:-4px 0 12px">Sellers who replied, sorted into Hot, Warm and Unknown, plus who needs a call. Oldest follow-up first. Use Move to if a card is in the wrong box.</p>'
+  return '<p style="font-size:12px;color:var(--text3);margin:-4px 0 12px">Sellers who replied (Hot, Warm, Cold, Unknown), plus who needs a call. Oldest follow-up first. Use Move to if a card is in the wrong box.</p>'
     +'<div id="d4dboard-body">'+d4dBoardBodyHTML()+'</div>';
 }
 function renderD4DLeadsTabHTML(){
@@ -13387,7 +13451,7 @@ function d4dBotTabRowsHTML(){
       +'<td style="padding:8px 10px">'+(hasT3?'Text 3<br>'+d4dBotCell(rows,3):d4dBotCell(rows,3,'handoff'))+'</td>'
       +'<td style="padding:8px 10px;white-space:nowrap">'+(fuOf(x)?followUpChip(fuOf(x)):'<span style="color:var(--text4)">&#8212;</span>')+'</td>'
       +'<td style="padding:8px 10px">'+stat+'</td>'
-      +'<td style="padding:8px 10px"><button class="btn btn-secondary btn-sm" onclick="openDetail('+x.lead_id+')">Open</button> '+d4dTrashHTML('lead',x.lead_id)+'</td></tr>';
+      +'<td style="padding:8px 10px"><button class="btn btn-secondary btn-sm" onclick="d4dPanelOpen('+x.lead_id+')">Open</button> '+d4dTrashHTML('lead',x.lead_id)+'</td></tr>';
   }).join('');
 }
 function renderD4DBotTabHTML(){

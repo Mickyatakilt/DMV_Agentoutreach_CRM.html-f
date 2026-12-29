@@ -1,7 +1,7 @@
 -- D4D Board: seller replies sorted into hot / warm / unknown / no. NOT APPLIED YET.
 create table if not exists d4d_reply_class (
   lead_id bigint primary key,
-  category text not null check (category in ('hot','warm','unknown','no')),
+  category text not null check (category in ('hot','warm','cold','unknown','no')),
   source text not null default 'ai',
   reason text,
   reply_at timestamptz,          -- newest reply this label was based on
@@ -33,6 +33,8 @@ $$;
 
 create or replace function d4d_set_reply_class(p_lead_id bigint, p_category text) returns void
 language sql security definer set search_path to 'public' as $$
+  -- a Cold seller gets no more bot texts
+  update d4d_bot_queue set status='cancelled', note='moved to Cold - lead status' where lead_id=p_lead_id and status='pending' and p_category='cold';
   delete from d4d_reply_class where lead_id=p_lead_id and p_category='clear';
   insert into d4d_reply_class(lead_id,category,source,reason,reply_at,updated_at)
   select p_lead_id,p_category,'person',null,now(),now() where p_category<>'clear'
