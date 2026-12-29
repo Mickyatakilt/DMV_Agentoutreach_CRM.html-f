@@ -11707,7 +11707,7 @@ function renderD4DSection(){
     +d4dScanBannerHTML()+d4dLimitBannerHTML()+d4dHistHTML()
     +'<div class="tabs" style="position:static;margin:0 0 14px;padding:0">'
       +'<div class="tab '+(d4dTab==='leads'?'active':'')+'" onclick="d4dSetTab(\'leads\')">&#128663; Leads</div>'
-      +'<div class="tab '+(d4dTab==='hot'?'active':'')+'" onclick="d4dSetTab(\'hot\')">&#128293; Hot Leads <span id="d4dhot-n" style="background:#fee2e2;color:#dc2626;border-radius:10px;padding:1px 7px;font-size:10px;font-weight:700">'+d4dHotList(true).length+'</span></div>'
+      +'<div class="tab '+(d4dTab==='hot'?'active':'')+'" onclick="d4dSetTab(\'hot\')">&#128293; Hot Leads <span id="d4dhot-n" style="background:#fee2e2;color:#dc2626;border-radius:10px;padding:1px 7px;font-size:10px;font-weight:700">'+d4dHotList().length+'</span></div>'
       +'<div class="tab '+(d4dTab==='bot'?'active':'')+'" onclick="d4dSetTab(\'bot\')">&#129302; Text Bot'
         +(d4dBotNeeds?' <span title="Hand-offs waiting" style="background:#0f766e;color:#fff;border-radius:10px;padding:1px 7px;font-size:10px;font-weight:700">'+d4dBotNeeds+'</span>':'')
       +'</div>'
@@ -11773,6 +11773,8 @@ function d4dHotBodyHTML(){
 }
 function renderD4DHotTabHTML(){
   d4dBoardLoad();
+  clearTimeout(d4dBoardTimer);
+  d4dBoardTimer=setTimeout(function pollHot(){ if(activeSection==='d4d'&&d4dTab==='hot'){ d4dBoardLoad(); d4dBoardTimer=setTimeout(pollHot,30000); } },30000);
   return '<p style="font-size:12px;color:var(--text3);margin:-4px 0 12px">Sellers who want an offer, price or call, plus any lead you move to Hot. Oldest follow-up first.</p>'
     +'<div id="d4dhot-body">'+d4dHotBodyHTML()+'</div>';
 }
@@ -11782,6 +11784,7 @@ var D4D_NO_RE=/opt.?out|DND|said no|not interested|wrong number|lead was removed
 // Which column a lead belongs in; '' = not on the Board (said no, or nothing to act on yet).
 function d4dBoardColumn(l,rows,stage){
   var r=d4dReplies[l.id]||{};
+  if(r.category && r.category!=='no' && r.source==='person') return r.category;
   if(r.category==='no' || /(dead|sold|closed|not interested|pass)/i.test(l.status||'')) return '';
   if(r.category) return r.category;
   if(rows.some(function(q){ return q.status==='cancelled' && D4D_NO_RE.test(q.note||''); })) return '';
@@ -11795,7 +11798,7 @@ function d4dBoardColumn(l,rows,stage){
 function d4dBoardRepaint(){
   var h=document.getElementById('d4dboard-body'); if(h) h.innerHTML=d4dBoardBodyHTML();
   var t=document.getElementById('d4dhot-body'); if(t) t.innerHTML=d4dHotBodyHTML();
-  var n=document.getElementById('d4dhot-n'); if(n) n.textContent=d4dHotList(true).length;
+  var n=document.getElementById('d4dhot-n'); if(n) n.textContent=d4dHotList().length;
 }
 function d4dColdClose(){ var m=document.getElementById('d4d-cold'); if(m) m.remove(); d4dBoardRepaint(); if(modalLead) d4dPanelRefresh(modalLead.id); }
 function d4dColdAsk(id){
@@ -11849,14 +11852,15 @@ function d4dDrawer(l){
 async function d4dBackToLeads(id){ await d4dSetCategory(id,'clear'); await d4dUnhot(id); }
 async function d4dSetCategory(id,cat,dateOk){
   if(!cat) return;
-  if(cat==='cold' && !dateOk){ d4dColdAsk(id); return; }  // Cold always needs a follow-up date
+  if(cat==='cold' && !dateOk){ d4dColdAsk(id); return false; }  // Cold always needs a follow-up date
   var prev=d4dReplies[id];
   d4dReplies[id]=Object.assign({},prev,{category:cat==='clear'?null:cat,source:'person'});
   d4dBoardRepaint(); d4dPanelRefresh(id);
   try{
     var r=await fetch(SUPABASE_URL+'/rest/v1/rpc/d4d_set_reply_class',{ method:'POST', headers:{ 'apikey':SUPABASE_KEY, 'Authorization':'Bearer '+sbAuthToken(), 'Content-Type':'application/json' }, body:JSON.stringify({p_lead_id:id,p_category:cat}) });
     if(!r.ok) throw new Error('status '+r.status);
-  }catch(e){ d4dReplies[id]=prev; showToast('Could not save the move -- try again','error'); d4dBoardLoad(); }
+    return true;
+  }catch(e){ d4dReplies[id]=prev; showToast('Could not save the move -- try again','error'); d4dBoardLoad(); return false; }
 }
 var d4dBoardRows={}, d4dBoardTimer=null, d4dBoardSeq=0, d4dBoardErr='';
 function d4dBoardTen(n){ return String(n||'').replace(/\D/g,'').slice(-10); }
@@ -11972,8 +11976,8 @@ function d4dTexted(l){ return plGet(l).some(function(n){ return +n.texts>0; }); 
 async function d4dSendHot(id){
   var l=leads.find(function(x){return x.id===id;});
   if(!l){ showToast('Lead not found','error'); return; }
+  if(!(await d4dSetCategory(id,'hot'))) return;
   l.d4dStatus='hot';
-  d4dSetCategory(id,'hot');
   l.activityLog=(l.activityLog||[]).concat([{ at:new Date().toISOString(), by:(currentUser&&currentUser.name)||'Me', note:'Sent to D4D Hot Leads', type:'Hot Lead' }]);
   save(); d4dRefreshTab(); if(activeSection!=='d4d') render();
   var ok=await saveLeadToSupabase(l);
