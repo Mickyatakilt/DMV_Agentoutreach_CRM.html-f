@@ -10315,7 +10315,7 @@ async function fmSentLoad(){
     var res=await Promise.all([
       sbFetchAll('fb_bot_queue?select=id,file_id,contact_id,phone,name,message,sent_at,created_by,from_number&status=eq.sent&order=sent_at.desc,id.desc'),
       sbFetchAll('fb_scrape_files?select=id&region=eq.dmv&order=id'),
-      sbFetchAll('dmv_people?select=phone,name,file_id,followup_sent_at,from_number&followup_sent_at=not.is.null&order=followup_sent_at.desc,phone'),
+      sbFetchAll('dmv_people?select=phone,name,contact_id,file_id,followup_sent_at,from_number&followup_sent_at=not.is.null&order=followup_sent_at.desc,phone'),
       sbFetchAll('mp_outbox?select=id,listing_id,body,sent_at,requested_by&status=eq.sent&order=id.desc'),
       sbFetchAll('mp_reply_drafts?select=id,listing_id,draft,sent_at,created_at,approved_by,engine&status=eq.sent&order=id.desc'),
       sbFetchAll('mp_messages?select=id,listing_id,body,seen_at&direction=eq.out&order=id.desc'),
@@ -10329,12 +10329,12 @@ async function fmSentLoad(){
     res[0].forEach(function(q){
       var area=!dmv[q.file_id]&&fmDmvPhone(q.phone), type=(dmv[q.file_id]||area)?'dmv':'other';
       if(q.contact_id) seen[q.contact_id]={type:type,area:area};
-      out.push({key:'q:'+q.id,type:type,at:q.sent_at,to:q.name||'(no name)',sub:fmPhone(q.phone)+(area?' · DC/MD/VA number':''),by:fmBy(q.created_by),via:'Text'+(q.from_number?' from '+fmPhone(q.from_number):''),body:q.message});
+      out.push({key:'q:'+q.id,cid:q.contact_id,ph:q.phone,type:type,at:q.sent_at,to:q.name||'(no name)',sub:fmPhone(q.phone)+(area?' · DC/MD/VA number':''),by:fmBy(q.created_by),via:'Text'+(q.from_number?' from '+fmPhone(q.from_number):''),body:q.message});
     });
     // The text bot's answers to people the scrape texted.
-    res[7].forEach(function(b){ var c=seen[b.contact_id]; if(!c) return; out.push({key:'b:'+b.id,type:c.type,at:b.sent_at,to:b.name||'(no name)',sub:fmPhone(b.phone)+(c.area?' · DC/MD/VA number':''),by:'Bot (automatic)',via:'Bot reply text',body:b.message}); });
+    res[7].forEach(function(b){ var c=seen[b.contact_id]; if(!c) return; out.push({key:'b:'+b.id,cid:b.contact_id,ph:b.phone,type:c.type,at:b.sent_at,to:b.name||'(no name)',sub:fmPhone(b.phone)+(c.area?' · DC/MD/VA number':''),by:'Bot (automatic)',via:'Bot reply text',body:b.message}); });
     fmSentNoTexts=!res[0].length;
-    res[2].forEach(function(d){ out.push({key:'f:'+d.phone+':'+d.followup_sent_at,type:'dmv',at:d.followup_sent_at,to:d.name||'(no name)',sub:fmPhone(d.phone),by:'Bot (automatic)',via:'Follow-up text'+(d.from_number?' from '+fmPhone(d.from_number):''),body:''}); });
+    res[2].forEach(function(d){ out.push({key:'f:'+d.phone+':'+d.followup_sent_at,cid:d.contact_id,ph:d.phone,type:'dmv',at:d.followup_sent_at,to:d.name||'(no name)',sub:fmPhone(d.phone),by:'Bot (automatic)',via:'Follow-up text'+(d.from_number?' from '+fmPhone(d.from_number):''),body:''}); });
     var ls={}; res[6].forEach(function(l){ ls[l.listing_id]=l; });
     // Chats can point at a listing the filter above did not catch.
     var miss={}; res[3].concat(res[4],res[5]).forEach(function(x){ if(!ls[x.listing_id]) miss[x.listing_id]=1; });
@@ -10342,12 +10342,12 @@ async function fmSentLoad(){
     for(var i=0;i<ids.length;i+=100){
       (await sbFetch('mp_listings?select=id,listing_id,title,location,seller_name,url,thread_url&listing_id=in.('+ids.slice(i,i+100).map(encodeURIComponent).join(',')+')')||[]).forEach(function(l){ ls[l.listing_id]=l; });
     }
-    function mp(key,lid,at,by,via,body){ var l=ls[lid]||{}; out.push({key:key,type:'mp',at:at,to:l.seller_name||'Seller',sub:[l.title,l.location].filter(Boolean).join(' · '),by:by,via:via,body:body,l:l}); (have[lid]=have[lid]||[]).push(fmNorm(body)); }
+    function mp(key,lid,at,by,via,body){ var l=ls[lid]||{}; out.push({key:key,lid:lid,type:'mp',at:at,to:l.seller_name||'Seller',sub:[l.title,l.location].filter(Boolean).join(' · '),by:by,via:via,body:body,l:l}); (have[lid]=have[lid]||[]).push(fmNorm(body)); }
     res[3].forEach(function(o){ mp('o:'+o.id,o.listing_id,o.sent_at,fmBy(o.requested_by),'First message, Biruk\'s Facebook',o.body); });
     res[4].forEach(function(d){ mp('d:'+d.id,d.listing_id,d.sent_at||d.created_at,fmBy(d.approved_by||(d.engine==='playbook'?'bot':'')),'Reply, Biruk\'s Facebook',d.draft); });
     // Anything else seen going out in a chat was typed on Facebook itself.
-    res[5].forEach(function(m){ var list=have[m.listing_id]||[], k=list.indexOf(fmNorm(m.body)); if(k>=0){ list.splice(k,1); return; } var l=ls[m.listing_id]||{}; out.push({key:'m:'+m.id,type:'mp',at:m.seen_at,to:l.seller_name||'Seller',sub:[l.title,l.location].filter(Boolean).join(' · '),by:'Not recorded',via:'Seen in the Facebook chat',body:m.body,l:l}); });
-    res[6].forEach(function(l){ if(l.auto_text_status==='sent') out.push({key:'a:'+l.listing_id,type:'mp',at:l.auto_text_at,to:l.seller_name||'Seller',sub:[l.title,l.location].filter(Boolean).join(' · '),by:'Bot (automatic)',via:'Text message',body:'',l:l}); });
+    res[5].forEach(function(m){ var list=have[m.listing_id]||[], k=list.indexOf(fmNorm(m.body)); if(k>=0){ list.splice(k,1); return; } var l=ls[m.listing_id]||{}; out.push({key:'m:'+m.id,lid:m.listing_id,type:'mp',at:m.seen_at,to:l.seller_name||'Seller',sub:[l.title,l.location].filter(Boolean).join(' · '),by:'Not recorded',via:'Seen in the Facebook chat',body:m.body,l:l}); });
+    res[6].forEach(function(l){ if(l.auto_text_status==='sent') out.push({key:'a:'+l.listing_id,lid:l.listing_id,type:'mp',at:l.auto_text_at,to:l.seller_name||'Seller',sub:[l.title,l.location].filter(Boolean).join(' · '),by:'Bot (automatic)',via:'Text message',body:'',l:l}); });
     var hidden={}; res[8].forEach(function(h){ hidden[h.key]=1; });
     out=out.filter(function(x){ return !hidden[x.key]; });
     out.sort(function(a,b){ return new Date(b.at||0)-new Date(a.at||0); });
@@ -10381,13 +10381,72 @@ async function fmSentDelete(one){
   }catch(e){ showToast((done?done+' deleted, the rest were not: ':'Not deleted: ')+String((e&&e.message)||e).slice(0,120),'error'); }
   fmDeleting=false; if(activeSection==='fbmsg'&&fmTab==='sent') renderFbSent();
 }
+// ---- Click a card: the full conversation (read only). Texts come from GoHighLevel, Marketplace chats from mp_messages. ----
+var fmConvoSeq=0;
+function fmConvoClick(e,key){
+  if(e.target.closest('input,button,a,label,select')) return;
+  if(String(window.getSelection&&window.getSelection()||'').length) return;
+  var x=(fmSent||[]).filter(function(r){ return r.key===key; })[0]
+     || (fmSched||[]).filter(function(r){ return r.key===key; })[0];
+  if(x) fmConvoOpen(x);
+}
+function fmConvoClose(){ fmConvoSeq++; var m=document.getElementById('fm-convo'); if(m) m.remove(); document.removeEventListener('keydown',fmConvoKey); }
+function fmConvoKey(e){ if(e.key==='Escape') fmConvoClose(); }
+function fmConvoBubble(out,body,when,note){
+  return '<div style="display:flex;justify-content:'+(out?'flex-end':'flex-start')+';margin-bottom:8px"><div style="max-width:80%">'
+    +'<div style="padding:8px 11px;border-radius:14px;font-size:13.5px;white-space:pre-wrap;overflow-wrap:anywhere;'+(out?'background:#2563eb;color:#fff':'background:#eef2f7;color:#0f172a')+'">'+esc(body||'(picture or attachment)')+'</div>'
+    +'<div style="font-size:11px;color:var(--text4);margin-top:2px;text-align:'+(out?'right':'left')+'">'+(out?'Us':'Them')+(when?' &middot; '+esc(when):'')+(note?' &middot; <span style="color:#dc2626">'+esc(note)+'</span>':'')+'</div></div></div>';
+}
+async function fmConvoOpen(x){
+  fmConvoClose();
+  var seq=fmConvoSeq, ph=x.ph||x.phone||'', lid=x.lid||x.listing_id||'', name=x.to||'';
+  var m=document.createElement('div'); m.id='fm-convo';
+  m.style.cssText='position:fixed;inset:0;background:rgba(15,23,42,.55);z-index:10050;display:flex;align-items:center;justify-content:center;padding:12px';
+  m.onclick=function(e){ if(e.target===m) fmConvoClose(); };
+  m.innerHTML='<div role="dialog" aria-label="Conversation" style="background:var(--card,#fff);border-radius:14px;width:560px;max-width:100%;height:80vh;display:flex;flex-direction:column;overflow:hidden">'
+    +'<div style="display:flex;gap:10px;align-items:center;padding:12px 14px;border-bottom:1px solid var(--border,#e2e8f0)"><div style="flex:1;min-width:0"><b style="font-size:15px">'+esc(name)+'</b><div style="font-size:12px;color:var(--text3)">'+esc(lid?(x.sub||[x.title,x.location].filter(Boolean).join(' · ')):fmPhone(ph))+'</div></div><span id="fm-convo-link"></span><button class="btn btn-secondary btn-sm" onclick="fmConvoClose()" aria-label="Close">&#10005;</button></div>'
+    +'<div id="fm-convo-body" style="flex:1;overflow-y:auto;padding:14px"><div style="text-align:center;color:var(--text4);font-size:13px;padding:30px">Loading the conversation&hellip;</div></div></div>';
+  document.body.appendChild(m);
+  document.addEventListener('keydown',fmConvoKey);
+  var html='', link='';
+  try{
+    if(lid){
+      var msgs=await sbFetch('mp_messages?select=id,direction,body,seen_at&listing_id=eq.'+encodeURIComponent(lid)+'&order=id')||[];
+      html=msgs.map(function(g){ return fmConvoBubble(g.direction==='out',g.body,fmWhen(g.seen_at)); }).join('');
+      var l=x.l||x; link=fbLinkBtn(l.thread_url,'Facebook chat');
+      if(!html) html=fmConvoNone('No Facebook messages have been read back for this listing yet.',x);
+    } else {
+      var cid=x.cid||(ph?await ghlLookupPhone(ph):null);
+      if(seq!==fmConvoSeq) return;
+      if(!cid){ html=fmConvoNone('Could not find this number in GoHighLevel. Try again in a moment.',x); }
+      else {
+        link='<a class="detail-link" style="font-size:12px" target="_blank" rel="noopener" href="'+GHL_CONTACTS_URL+'detail/'+encodeURIComponent(cid)+'">Open in GoHighLevel</a>';
+        var j=await (await ghlConvoFetch({contactId:cid,limit:100})).json();
+        if(!j.ok) throw new Error('GoHighLevel said '+(j.status||j.reason||'no'));
+        var list=j.messages||[];
+        html=(list.length>=100?'<div style="text-align:center;font-size:11px;color:var(--text4);margin-bottom:8px">Showing the latest messages only</div>':'')
+          +list.map(function(g){ return fmConvoBubble(g.direction==='outbound',g.body,fmWhen(g.dateAdded),/fail|undeliver/i.test(g.status)?'not delivered':''); }).join('');
+        if(!list.length) html=fmConvoNone('GoHighLevel has no texts with this person yet.',x);
+      }
+    }
+  }catch(e){ html=fmConvoNone('Could not load the conversation: '+String((e&&e.message)||e).slice(0,120),x); }
+  if(seq!==fmConvoSeq) return;
+  var b=document.getElementById('fm-convo-body'), a=document.getElementById('fm-convo-link');
+  if(a) a.innerHTML=link;
+  if(b){ b.innerHTML=html; b.scrollTop=b.scrollHeight; }
+}
+// Nothing to show: say why, and still show the message on the card.
+function fmConvoNone(why,x){
+  var body=x.what===undefined?x.body:'';   // a scheduled message is not sent yet, so never show it as one of ours
+  return '<div style="text-align:center;color:var(--text3);font-size:13px;padding:14px">'+esc(why)+'</div>'+(body?fmConvoBubble(true,body,x.at?fmWhen(x.at):''):'');
+}
 // ---- Sent messages > Scheduled: what the bots have lined up and when ----
 var fmSentView='sent', fmSched=null, fmSchedErr='';
 async function fmSchedLoad(){
   try{
     fmSched=(await sbFetch('rpc/fb_scheduled_followups','POST',{})||[]).map(function(x){
       var area=x.src==='scrape'&&x.region!=='dmv'&&fmDmvPhone(x.phone);
-      return { type:x.src==='mp'?'mp':((x.region==='dmv'||area)?'dmv':'other'), at:x.due_at, to:x.name||(x.src==='mp'?'Seller':'(no name)'),
+      return { key:x.key, ph:x.phone, lid:x.listing_id, type:x.src==='mp'?'mp':((x.region==='dmv'||area)?'dmv':'other'), at:x.due_at, to:x.name||(x.src==='mp'?'Seller':'(no name)'),
         sub:x.src==='mp'?[x.title,x.location].filter(Boolean).join(' · '):fmPhone(x.phone)+(area?' · DC/MD/VA number':''),
         what:x.what, body:x.message, held:x.held, l:x.src==='mp'?{url:x.url,thread_url:x.thread_url,location:x.location}:null };
     }).sort(function(a,b){ return (a.held?1:0)-(b.held?1:0) || new Date(a.at)-new Date(b.at); });
@@ -10412,7 +10471,7 @@ function renderFbSched(){
   var held=rows.filter(function(x){ return x.held; }).length;
   var cards=rows.map(function(x){
     var t=FM_TYPES[x.type];
-    return '<div style="border:1px solid var(--border,#e2e8f0);border-radius:10px;padding:10px 12px;margin-bottom:8px;background:var(--card,#fff)">'
+    return '<div title="Click to see the full conversation" onclick="fmConvoClick(event,\''+esc(x.key)+'\')" style="cursor:pointer;border:1px solid var(--border,#e2e8f0);border-radius:10px;padding:10px 12px;margin-bottom:8px;background:var(--card,#fff)">'
       +'<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;font-size:12px"><span style="background:'+t[1]+';color:'+t[2]+';border-radius:999px;padding:2px 9px;font-weight:700">'+t[0]+'</span><b style="font-size:13px">'+fmSchedWhen(x)+'</b><span style="flex:1"></span>'+(x.l?fbLinkBtn(x.l.url,'Marketplace post')+fbLinkBtn(x.l.thread_url,'Facebook chat'):'')+'</div>'
       +'<div style="font-size:14px;margin-top:5px"><b>To: '+esc(x.to)+'</b> <span style="color:var(--text3);font-size:12.5px">'+esc(x.sub)+'</span></div>'
       +'<div style="font-size:12.5px;margin-top:2px">'+esc(x.what)+'</div>'
@@ -10442,7 +10501,7 @@ function renderFbSent(){
   var bar=shown.length?'<div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin-bottom:10px;font-size:13px"><label style="display:flex;gap:6px;align-items:center;cursor:pointer"><input type="checkbox" id="fm-all"'+(picked===fmShownKeys.length?' checked':'')+' onchange="fmPickAll(this.checked)"> Select all '+fmShownKeys.length+' on screen</label>'+(picked?'<button class="btn btn-secondary btn-sm" id="fm-del-sel" style="color:#dc2626" onclick="fmSentDelete()">&#128465; Delete selected ('+picked+')</button>':'')+'</div>':'';
   var rows=shown.slice(0,fmSentMax).map(function(x){
     var t=FM_TYPES[x.type];
-    return '<div style="border:1px solid var(--border,#e2e8f0);border-radius:10px;padding:10px 12px;margin-bottom:8px;background:var(--card,#fff)">'
+    return '<div class="fm-card" title="Click to see the full conversation" onclick="fmConvoClick(event,\''+esc(x.key)+'\')" style="cursor:pointer;border:1px solid var(--border,#e2e8f0);border-radius:10px;padding:10px 12px;margin-bottom:8px;background:var(--card,#fff)">'
       +'<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;font-size:12px"><input type="checkbox" class="fm-pick" aria-label="Select message"'+(fmPick[x.key]?' checked':'')+' onchange="fmPickOne(\''+esc(x.key)+'\',this.checked)"><span style="background:'+t[1]+';color:'+t[2]+';border-radius:999px;padding:2px 9px;font-weight:700">'+t[0]+'</span><span style="color:var(--text3)">'+esc(fmWhen(x.at))+'</span><span style="flex:1"></span>'+(x.l?fbLinkBtn(x.l.url,'Marketplace post')+fbLinkBtn(x.l.thread_url,'Facebook chat'):'')+'<button class="btn btn-secondary btn-sm fm-del-one" style="color:#dc2626" title="Delete" onclick="fmSentDelete(\''+esc(x.key)+'\')">&#128465;</button></div>'
       +'<div style="font-size:14px;margin-top:5px"><b>To: '+esc(x.to)+'</b> <span style="color:var(--text3);font-size:12.5px">'+esc(x.sub)+'</span></div>'
       +'<div style="font-size:12.5px;margin-top:2px">Sent by <b>'+esc(x.by)+'</b> <span style="color:var(--text3)">&middot; '+esc(x.via)+'</span></div>'
