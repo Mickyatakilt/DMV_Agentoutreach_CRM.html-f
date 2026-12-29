@@ -11707,6 +11707,7 @@ function renderD4DSection(){
     +d4dScanBannerHTML()+d4dLimitBannerHTML()+d4dHistHTML()
     +'<div class="tabs" style="position:static;margin:0 0 14px;padding:0">'
       +'<div class="tab '+(d4dTab==='leads'?'active':'')+'" onclick="d4dSetTab(\'leads\')">&#128663; Leads</div>'
+      +'<div class="tab '+(d4dTab==='hot'?'active':'')+'" onclick="d4dSetTab(\'hot\')">&#128293; Hot Leads <span id="d4dhot-n" style="background:#fee2e2;color:#dc2626;border-radius:10px;padding:1px 7px;font-size:10px;font-weight:700">'+d4dHotList(true).length+'</span></div>'
       +'<div class="tab '+(d4dTab==='bot'?'active':'')+'" onclick="d4dSetTab(\'bot\')">&#129302; Text Bot'
         +(d4dBotNeeds?' <span title="Hand-offs waiting" style="background:#0f766e;color:#fff;border-radius:10px;padding:1px 7px;font-size:10px;font-weight:700">'+d4dBotNeeds+'</span>':'')
       +'</div>'
@@ -11719,9 +11720,10 @@ function renderD4DSection(){
       +'<div class="tab '+(d4dTab==='board'?'active':'')+'" onclick="d4dSetTab(\'board\')">&#128203; Board</div>'
     +'</div>'
     +d4dDateBarHTML()
-    +(d4dTab==='board' ? renderD4DBoardTabHTML() : d4dTab==='bot' ? renderD4DBotTabHTML() : d4dTab==='muna' ? renderD4DMunaTabHTML() : d4dTab==='mail' ? renderD4DMailTabHTML() : renderD4DLeadsTabHTML())
+    +(d4dTab==='board' ? renderD4DBoardTabHTML() : d4dTab==='hot' ? renderD4DHotTabHTML() : d4dTab==='bot' ? renderD4DBotTabHTML() : d4dTab==='muna' ? renderD4DMunaTabHTML() : d4dTab==='mail' ? renderD4DMailTabHTML() : renderD4DLeadsTabHTML())
     +'</div>';
   rvUpdateBar();
+  if(!d4dBoardOnce){ d4dBoardOnce=true; d4dBoardLoad().then(d4dRefreshTab); }
 }
 // ---- One date filter for every D4D tab ----
 var d4dDF={by:'fu', from:'', to:''};
@@ -11759,6 +11761,21 @@ function d4dPickBarHTML(){
     +'<button class="btn btn-secondary btn-sm" onclick="rvClearSel()">Clear</button></div>';
 }
 // ---- D4D Board: who replied, and who needs a call ----
+// ---- Hot Leads tab: the same sellers as the Board's Hot box (AI-sorted replies plus ones the team placed) ----
+var d4dBoardOnce=false;
+function d4dHotList(noDate){ return d4dBoardData(noDate).filter(function(x){ return x.col==='hot'; }); }
+function d4dHotBodyHTML(){
+  var list=d4dHotList();
+  return (d4dBoardErr?'<div style="color:#b91c1c;font-size:12.5px;margin-bottom:8px">'+esc(d4dBoardErr)+'</div>':'')
+    +d4dPickBarHTML()
+    +'<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:8px;align-items:start">'+list.map(d4dBoardCardHTML).join('')+'</div>'
+    +(list.length?'':'<div style="color:#94a3b8;padding:24px 0;text-align:center">No hot leads yet. Open any lead and choose Move to: Hot.</div>');
+}
+function renderD4DHotTabHTML(){
+  d4dBoardLoad();
+  return '<p style="font-size:12px;color:var(--text3);margin:-4px 0 12px">Sellers who want an offer, price or call, plus any lead you move to Hot. Oldest follow-up first.</p>'
+    +'<div id="d4dhot-body">'+d4dHotBodyHTML()+'</div>';
+}
 var D4DBOARD_COLS=[['hot','Hot','#dc2626'],['warm','Warm','#b45309'],['cold','Cold','#2563eb'],['unknown','Unknown','#64748b'],['call','Need call','#0f766e']];
 var d4dReplies={}; // lead id -> {category, source, text, at} from the d4d_board_replies RPC
 var D4D_NO_RE=/opt.?out|DND|said no|not interested|wrong number|lead was removed/i;
@@ -11775,7 +11792,11 @@ function d4dBoardColumn(l,rows,stage){
   if(!texted && l.d4dStatus==='hot') return 'unknown'; // the old Hot Leads tab
   return '';
 }
-function d4dBoardRepaint(){ var h=document.getElementById('d4dboard-body'); if(h) h.innerHTML=d4dBoardBodyHTML(); }
+function d4dBoardRepaint(){
+  var h=document.getElementById('d4dboard-body'); if(h) h.innerHTML=d4dBoardBodyHTML();
+  var t=document.getElementById('d4dhot-body'); if(t) t.innerHTML=d4dHotBodyHTML();
+  var n=document.getElementById('d4dhot-n'); if(n) n.textContent=d4dHotList(true).length;
+}
 function d4dColdClose(){ var m=document.getElementById('d4d-cold'); if(m) m.remove(); d4dBoardRepaint(); if(modalLead) d4dPanelRefresh(modalLead.id); }
 function d4dColdAsk(id){
   var l=leads.find(function(x){return x.id===id;}); if(!l) return;
@@ -11927,7 +11948,7 @@ async function d4dBoardLoad(){
     d4dBoardRows=out[0]; if(out[1]) d4dReplies=out[1]; d4dBoardErr=replyFail?'Could not refresh replies. The boxes may be out of date.':'';
     Object.keys(out[0]).forEach(function(k){ var l=leads.find(function(y){ return y.id===+k; }); if(l && out[0][k].phones) l.phones=out[0][k].phones; });
   }catch(e){ if(seq!==d4dBoardSeq) return; d4dBoardErr='Could not refresh replies. The boxes may be out of date.'; }
-  var h=document.getElementById('d4dboard-body'); if(h && activeSection==='d4d' && d4dTab==='board') h.innerHTML=d4dBoardBodyHTML();
+  if(activeSection==='d4d') d4dBoardRepaint();
 }
 function renderD4DBoardTabHTML(){
   d4dBoardLoad();
@@ -11937,7 +11958,7 @@ function renderD4DBoardTabHTML(){
     +'<div id="d4dboard-body">'+d4dBoardBodyHTML()+'</div>';
 }
 function renderD4DLeadsTabHTML(){
-  var items = leads.filter(function(l){ return !l.deleted && l.needsReview && isD4DLead(l) && l.d4dStatus!=='mail_queued' && l.d4dStatus!=='mail_sent' && l.d4dStatus!=='muna' && !d4dIsHot(l) && d4dDateOK(l); }).map(function(l){ return {kind:'lead', l:l}; })
+  var items = leads.filter(function(l){ return !l.deleted && l.needsReview && isD4DLead(l) && l.d4dStatus!=='mail_queued' && l.d4dStatus!=='mail_sent' && l.d4dStatus!=='muna' && !d4dIsHot(l) && (d4dReplies[l.id]||{}).category!=='hot' && d4dDateOK(l); }).map(function(l){ return {kind:'lead', l:l}; })
     .sort(function(a,b){ return ((b.l.reviewSentAt||b.l.updatedAt||'') > (a.l.reviewSentAt||a.l.updatedAt||'')) ? 1 : -1; });
   return rvBulkBarHTML(items)+rvTableHTML(items,'&#128663;','No D4D leads yet — click &#9889; Scan Now');
 }
@@ -11957,7 +11978,7 @@ async function d4dSendHot(id){
   save(); d4dRefreshTab(); if(activeSection!=='d4d') render();
   var ok=await saveLeadToSupabase(l);
   if(!ok) showToast('Cloud sync failed -- check your connection','error');
-  else showToast('On the Board under Hot','success');
+  else showToast('Added to Hot Leads','success');
 }
 async function d4dUnhot(id){
   var l=leads.find(function(x){return x.id===id;});
