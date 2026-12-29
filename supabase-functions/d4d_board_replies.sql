@@ -31,10 +31,31 @@ language sql stable security definer set search_path to 'public' as $$
   where r.lead_id is not null or k.lead_id is not null;
 $$;
 
+-- Cold = no automatic texts at all: drop queued ones and pause the bots for this seller. Leaving Cold lifts only that pause.
+create or replace function d4d_cold_texts(p_lead_id bigint, p_category text) returns void
+language plpgsql security definer set search_path to 'public' as $$
+declare ids text[];
+begin
+  select coalesce(array_agg(distinct contact_id),'{}') into ids from d4d_bot_queue where lead_id=p_lead_id and coalesce(contact_id,'')<>'';
+  if p_category='cold' then
+    if not exists (select 1 from leads where id=p_lead_id and coalesce(follow_up_date,'')<>'') then
+      raise exception 'a Cold lead needs a follow-up date';
+    end if;
+    update d4d_bot_queue set status='cancelled', note='moved to Cold - lead status' where lead_id=p_lead_id and status='pending';
+    update bot_outbox set status='cancelled', note='moved to Cold' where contact_id=any(ids) and status='pending';
+    insert into bot_contacts(contact_id,paused,paused_reason,updated_at)
+      select unnest(ids), true, 'D4D cold', now()
+      on conflict (contact_id) do update set paused=true, updated_at=now(),
+        paused_reason=case when bot_contacts.paused then bot_contacts.paused_reason else 'D4D cold' end;
+  else
+    update bot_contacts set paused=false, paused_reason=null, updated_at=now() where contact_id=any(ids) and paused_reason='D4D cold';
+  end if;
+end $$;
+revoke all on function d4d_cold_texts(bigint,text) from public, anon, authenticated;
+
 create or replace function d4d_set_reply_class(p_lead_id bigint, p_category text) returns void
 language sql security definer set search_path to 'public' as $$
-  -- a Cold seller gets no more bot texts
-  update d4d_bot_queue set status='cancelled', note='moved to Cold - lead status' where lead_id=p_lead_id and status='pending' and p_category='cold';
+  select d4d_cold_texts(p_lead_id, p_category);
   delete from d4d_reply_class where lead_id=p_lead_id and p_category='clear';
   insert into d4d_reply_class(lead_id,category,source,reason,reply_at,updated_at)
   select p_lead_id,p_category,'person',null,now(),now() where p_category<>'clear'

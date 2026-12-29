@@ -1258,7 +1258,7 @@ function ghlSmsSectionHTML(contactId, kind, id){
 // A placeholder the SMS panel mounts into. Lets the panel appear even when the GHL
 // contact id wasn't stored on the row yet (Task/Nationwide leads) — we look it up live.
 function isPhoneUI(){ return !!(window.matchMedia && window.matchMedia('(max-width:768px)').matches); }
-function ghlSmsSlotHTML(kind,id){ return '<div id="ghl-sms-slot" data-kind="'+kind+'" data-id="'+id+'"></div>'+emailHistorySectionHTML(kind,id); }
+function ghlSmsSlotHTML(kind,id){ d4dPanelClose(); return '<div id="ghl-sms-slot" data-kind="'+kind+'" data-id="'+id+'"></div>'+emailHistorySectionHTML(kind,id); }
 // Email History sits right under Call History (same style, red title). Filled from the lead's activity log.
 function emailHistorySectionHTML(kind,id){
   var ctx = (typeof emailRecordFor==='function') ? emailRecordFor(kind,id) : null;
@@ -11828,7 +11828,7 @@ function d4dPanelOpen(id){
       +'<select onchange="d4dSetCategory('+id+',this.value)"><option value="">Move to...</option><option value="hot">Hot</option><option value="warm">Warm</option><option value="cold">Cold</option><option value="unknown">Unknown</option></select>'
       +'<button class="btn btn-secondary btn-sm" onclick="d4dPanelClose();openDetail('+id+')">Open full lead</button></div>'
     +sec('Phones',phones)
-    +ghlSmsSlotHTML('lead',id)
+    +'<div id="ghl-sms-slot" data-kind="lead" data-id="'+id+'"></div>'
     +(l.notes?sec('Notes','<div style="font-size:12.5px;white-space:pre-wrap">'+esc(l.notes)+'</div>'):'')
     +sec('Activity',log);
   document.body.appendChild(p);
@@ -11884,8 +11884,8 @@ function d4dBoardNumbers(l,rows){
   out.sort(function(a,b){ return (b.n===first)-(a.n===first); });
   return out;
 }
-function d4dBoardData(){
-  return leads.filter(function(l){ return !l.deleted && isD4DLead(l) && l.d4dStatus!=='mail_queued' && l.d4dStatus!=='mail_sent' && l.d4dStatus!=='muna' && d4dDateOK(l); }).map(function(l){
+function d4dBoardData(noDate){
+  return leads.filter(function(l){ return !l.deleted && isD4DLead(l) && l.d4dStatus!=='mail_queued' && l.d4dStatus!=='mail_sent' && l.d4dStatus!=='muna' && (noDate || d4dDateOK(l)); }).map(function(l){
     var rows=(d4dBoardRows[l.id]&&d4dBoardRows[l.id].rows)||[];
     var nums=d4dBoardNumbers(l,rows);
     return {l:l, rows:rows, nums:nums, col:d4dBoardColumn(l,rows,d4dBoardStage(rows,nums))};
@@ -11911,7 +11911,7 @@ function d4dBoardCardHTML(x){
 function d4dBoardBodyHTML(){
   var data=d4dBoardData();
   return (d4dBoardErr?'<div style="color:#b91c1c;font-size:12.5px;margin-bottom:8px">'+esc(d4dBoardErr)+'</div>':'')
-    +d4dDueHTML(data)
+    +d4dDueHTML(d4dBoardData(true))
     +d4dPickBarHTML()
     +'<div style="display:flex;gap:8px;overflow-x:auto;align-items:flex-start;padding-bottom:8px">'
     +D4DBOARD_COLS.map(function(c){
@@ -11980,6 +11980,7 @@ async function d4dUnhot(id){
 async function d4dSetFollowUp(id,val){
   var l=leads.find(function(x){return x.id===id;});
   if(!l) return;
+  if(!val && (d4dReplies[id]||{}).category==='cold'){ showToast('A Cold lead needs a follow-up date','error'); d4dRefreshTab(); return; }
   l.followUpDate=val||'';
   if(val && isD4DRow(l) && l.d4dStatus!=='mail_queued' && l.d4dStatus!=='mail_sent' && l.d4dStatus!=='muna') l.d4dStatus='hot';
   save(); d4dRefreshTab();
@@ -15339,6 +15340,7 @@ async function saveLead(){
   if(!isD4DRow(l)) l.leadSource=document.getElementById('f-src').value; // never blank a D4D lead's tag
   l.month=document.getElementById('f-month').value;
   l.date=document.getElementById('f-date').value||l.date||today();l.followUpDate=document.getElementById('f-followup').value;
+  if(!l.followUpDate && (d4dReplies[l.id]||{}).category==='cold'){ l.followUpDate=oldFollowUp; showToast('Kept the follow-up date: a Cold lead needs one','info'); }
   l.webLink=document.getElementById('f-link').value.trim();l.comps=document.getElementById('f-comps').value.trim();
   l.notes=document.getElementById('f-notes').value.trim();
   l.score=document.getElementById('f-score').value;
