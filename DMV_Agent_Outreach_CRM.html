@@ -152,6 +152,7 @@
 
   .modal-overlay.d4d-drawer{justify-content:flex-end;align-items:stretch;padding:0;}
   .modal-overlay.d4d-drawer .modal{max-width:min(960px,96vw);height:100%;max-height:100%;border-radius:0;}
+  @media(max-width:768px){ .modal-overlay.d4d-drawer .modal{max-width:100%;} }
   .modal-overlay{position:fixed;inset:0;background:rgba(15,23,42,0.45);backdrop-filter:blur(3px);z-index:200;display:flex;align-items:center;justify-content:center;padding:16px;}
   .modal{background:var(--surface);border:1px solid var(--border);border-radius:16px;width:100%;max-width:760px;max-height:94vh;overflow-y:auto;box-shadow:var(--shadow-lg);display:flex;flex-direction:column;}
   .modal-header{padding:18px 22px 14px;border-bottom:1px solid var(--border);display:flex;align-items:flex-start;justify-content:space-between;gap:12px;position:sticky;top:0;background:var(--surface);border-radius:16px 16px 0 0;z-index:10;}
@@ -11775,12 +11776,12 @@ function d4dBoardColumn(l,rows,stage){
   return '';
 }
 function d4dBoardRepaint(){ var h=document.getElementById('d4dboard-body'); if(h) h.innerHTML=d4dBoardBodyHTML(); }
-function d4dColdClose(){ var m=document.getElementById('d4d-cold'); if(m) m.remove(); d4dBoardRepaint(); }
+function d4dColdClose(){ var m=document.getElementById('d4d-cold'); if(m) m.remove(); d4dBoardRepaint(); if(modalLead) d4dPanelRefresh(modalLead.id); }
 function d4dColdAsk(id){
   var l=leads.find(function(x){return x.id===id;}); if(!l) return;
   var old=document.getElementById('d4d-cold'); if(old) old.remove();
   var m=document.createElement('div'); m.id='d4d-cold';
-  m.style.cssText='position:fixed;inset:0;z-index:100001;background:rgba(15,23,42,.45);display:flex;align-items:center;justify-content:center';
+  m.style.cssText='position:fixed;inset:0;z-index:350;background:rgba(15,23,42,.45);display:flex;align-items:center;justify-content:center';
   m.innerHTML='<div style="background:var(--surface,#fff);border-radius:12px;padding:18px;width:300px;max-width:90vw"><b>Move to Cold</b>'
     +'<div style="font-size:12px;color:#64748b;margin:4px 0 10px">'+esc(l.address||'')+'</div>'
     +'<label style="font-size:12px;font-weight:700">Follow up on</label>'
@@ -11810,7 +11811,7 @@ function d4dDueHTML(data){
     }).join('')+'</div>':'<div style="font-size:12px;color:#94a3b8">Nothing due</div>')+'</div>';
 }
 // ---- In D4D the full lead window opens docked on the right (texts, calls, comments, everything) ----
-function d4dPanelOpen(id){ openDetail(id); }
+function d4dPanelOpen(id){ if(!leads.some(function(x){return x.id===id;})){ showToast('Lead not found','error'); return; } openDetail(id); }
 function d4dPanelRefresh(id){ if(modalLead && modalLead.id===id && document.querySelector('#modal-container .d4d-drawer')) renderDetailModal(); }
 function d4dDrawer(l){
   var o=document.querySelector('#modal-container .modal-overlay'); if(!o) return;
@@ -11820,6 +11821,8 @@ function d4dDrawer(l){
   d.style.cssText='display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px';
   d.innerHTML=(r.text?'<div style="flex:1 0 100%;font-size:13px;background:var(--surface2,#f1f5f9);border-radius:8px;padding:8px">Last reply: &ldquo;'+esc(r.text)+'&rdquo;</div>':'')
     +'<select aria-label="Move to" onchange="d4dSetCategory('+l.id+',this.value)" style="padding:5px 8px;border:1px solid var(--border,#e2e8f0);border-radius:6px"><option value="">Move to...</option><option value="hot">Hot</option><option value="warm">Warm</option><option value="cold">Cold</option><option value="unknown">Unknown</option></select>';
+  var rows=(d4dBoardRows[l.id]&&d4dBoardRows[l.id].rows)||[];
+  d.querySelector('select').value=d4dBoardColumn(l,rows,d4dBoardStage(rows,d4dBoardNumbers(l,rows))).replace('call','');
   col.insertBefore(d,col.firstChild);
 }
 async function d4dBackToLeads(id){ await d4dSetCategory(id,'clear'); await d4dUnhot(id); }
@@ -11828,7 +11831,7 @@ async function d4dSetCategory(id,cat,dateOk){
   if(cat==='cold' && !dateOk){ d4dColdAsk(id); return; }  // Cold always needs a follow-up date
   var prev=d4dReplies[id];
   d4dReplies[id]=Object.assign({},prev,{category:cat==='clear'?null:cat,source:'person'});
-  d4dBoardRepaint();
+  d4dBoardRepaint(); d4dPanelRefresh(id);
   try{
     var r=await fetch(SUPABASE_URL+'/rest/v1/rpc/d4d_set_reply_class',{ method:'POST', headers:{ 'apikey':SUPABASE_KEY, 'Authorization':'Bearer '+sbAuthToken(), 'Content-Type':'application/json' }, body:JSON.stringify({p_lead_id:id,p_category:cat}) });
     if(!r.ok) throw new Error('status '+r.status);
