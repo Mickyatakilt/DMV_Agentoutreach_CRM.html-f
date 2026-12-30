@@ -11799,12 +11799,30 @@ function d4dBoardColumn(l,rows,stage){
   if(r.category && r.category!=='no' && r.source==='person') return r.category;
   if(r.category==='no' || /(dead|sold|closed|not interested|pass)/i.test(l.status||'')) return '';
   if(r.category) return r.category;
-  if(rows.some(function(q){ return q.status==='cancelled' && D4D_NO_RE.test(q.note||''); })) return '';
+  var botLive=rows.some(function(q){ return q.status==='sent'||q.status==='pending'||q.status==='sending'; });
+  if(rows.some(function(q){ return q.status==='cancelled' && D4D_NO_RE.test(q.note||''); })){
+    // do-not-disturb with no reply: still show a contacted hot lead (the card warns), never one who said no
+    return (!r.text && !botLive && d4dIsHot(l) && d4dContacted(l) && d4dDndOnly(rows)) ? 'call' : '';
+  }
   if(r.text || rows.some(function(q){ return /seller replied/i.test(q.note||''); })) return 'unknown';
   var texted=d4dTexted(l) || rows.some(function(q){ return q.kind!=='handoff'&&q.status==='sent'; });
   if(texted && (stage==='call' || stage==='stopped' || stage==='replied')) return 'call';
   if(texted && !rows.length && d4dIsHot(l)) return 'call'; // texted by hand, outside the bot
+  // an older text keeps it out of Hot Leads but the bot never sent: a person has to call, never let it vanish
+  if(d4dIsHot(l) && !botLive && d4dContacted(l)) return 'call';
   return '';
+}
+function d4dDndOnly(rows){
+  var c=rows.filter(function(q){ return q.status==='cancelled' && D4D_NO_RE.test(q.note||''); });
+  return c.length>0 && c.every(function(q){ return q.note==='GHL DND is on'; });
+}
+// why the bot sent nothing, shown on a Need call card
+function d4dWhyHTML(x){
+  if(x.col!=='call' || x.rows.some(function(q){ return q.status==='sent'; })) return '';
+  var q=x.rows.filter(function(y){ return y.status==='cancelled'||y.status==='failed'; }).pop();
+  if(!q || !q.note) return '';
+  var dnd=q.note==='GHL DND is on';
+  return '<div style="font-size:11.5px;margin-top:4px;color:'+(dnd?'#b91c1c;font-weight:700':'#64748b')+'">'+(dnd?'Do-not-disturb is on: do not text, check before calling':'Bot did not text: '+esc(q.note))+'</div>';
 }
 function d4dBoardRepaint(){
   var h=document.getElementById('d4dboard-body'); if(h) h.innerHTML=d4dBoardBodyHTML();
@@ -11837,7 +11855,7 @@ async function d4dColdSave(id){
 }
 // ---- Follow-ups due (today or overdue) for sorted sellers, above the columns ----
 function d4dDueHTML(data){
-  var t=d4dHistTodayET(), label={hot:'Hot',warm:'Warm',cold:'Cold'};
+  var t=d4dHistTodayET(), label={hot:'Hot',warm:'Warm',cold:'Cold',unknown:'Unknown',call:'Need call'};
   var due=data.filter(function(x){ return label[x.col] && x.l.followUpDate && x.l.followUpDate<=t; });
   return '<div style="border:1px solid #fca5a5;background:var(--surface,#fff);border-radius:10px;padding:8px 12px;margin-bottom:12px">'
     +'<div style="font-size:13px;font-weight:800;color:#b91c1c">Follow-ups due ('+due.length+')</div>'
@@ -11932,6 +11950,7 @@ function d4dBoardCardHTML(x){
     +'<div style="font-size:11.5px;color:#64748b;margin-bottom:3px">'+esc(l.name||'')+'</div>'
     +(r.text?'<div style="font-size:12px;background:var(--surface2,#f1f5f9);border-radius:6px;padding:5px 7px;margin:4px 0">&ldquo;'+esc(String(r.text).slice(0,140))+'&rdquo;</div>':'')
     +nums
+    +d4dWhyHTML(x)
     +(l.followUpDate?'<div style="font-size:11px;font-weight:700;color:'+(getFUStatus(l.followUpDate)==='overdue'?'#b91c1c':'#b45309')+';margin-top:3px">Follow up: '+esc(l.followUpDate)+'</div>':'')
     +'<div style="display:flex;gap:6px;margin-top:6px;justify-content:space-between;align-items:center">'+(x.col==='new'?'':move)+(!d4dContacted(l)&&l.d4dStatus==='hot'?'<button class="btn btn-secondary btn-sm" onclick="event.stopPropagation();d4dUnhot('+l.id+')">Back to Leads</button>':'')+d4dTrashHTML('lead',l.id)+'</div></div>';
 }

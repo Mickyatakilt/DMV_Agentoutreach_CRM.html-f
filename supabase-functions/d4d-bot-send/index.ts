@@ -19,6 +19,7 @@
 // 'second number ...'), so the lead still reaches a person if anything goes wrong. That note is the only thing that switches the new code on.
 // v18 (Mike): timing text 1 -> 48h follow-up -> 24h second number -> 48h its follow-up -> 48h hand-off (one number: hand-off 48h after the follow-up).
 //     The second number must be a known wireless number.
+// v19: a second-number text that fails no longer hands off early: the hand-off still waits 48h after the first follow-up.
 // v8 (2026-11-02, Mike): the hand-off email never goes to contact@mestate.info (bot-DOWN alerts only): notify_email unless it is that address, else the login email. Nothing else changed.
 import { createClient } from 'jsr:@supabase/supabase-js@2';
 
@@ -151,8 +152,12 @@ Deno.serve(async (req) => {
         const { error: e } = await admin.from('d4d_bot_queue').update({ status, note, sent_at: status === 'sent' ? new Date().toISOString() : null }).eq('id', m.id).eq('status', 'sending');
         if (e) await alert('d4d_status_error', 'Row #' + m.id + ' result ' + status + ' not saved: ' + e.message);
         out.push({ id: m.id, step: m.step, kind: m.kind, status, note });
-        // the second number could not be texted: bring the postponed hand-off forward to now
-        if (firstRow && status !== 'sent') await admin.from('d4d_bot_queue').update({ send_at: new Date().toISOString() }).eq('id', firstRow.id).eq('status', 'pending');
+        // the second number could not be texted: bring the postponed hand-off forward, but never before 48h after the first number's follow-up
+        if (firstRow && status !== 'sent') {
+          const { data: f2 } = await admin.from('d4d_bot_queue').select('sent_at').eq('lead_id', m.lead_id).eq('phone', firstRow.phone).eq('step', 2).eq('status', 'sent').limit(1);
+          const at = Math.max(Date.now(), f2 && f2[0] && f2[0].sent_at ? new Date(f2[0].sent_at).getTime() + 48 * 3600 * 1000 : 0);
+          await admin.from('d4d_bot_queue').update({ send_at: new Date(at).toISOString() }).eq('id', firstRow.id).eq('status', 'pending');
+        }
         // the hand-off row is finished: nothing else may still go out for this lead
         if (marked) await admin.from('d4d_bot_queue').update({ status: 'cancelled', note: 'hand-off done' }).eq('lead_id', m.lead_id).eq('status', 'pending');
       };
