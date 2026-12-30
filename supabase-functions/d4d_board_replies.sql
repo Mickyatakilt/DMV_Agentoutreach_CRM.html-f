@@ -22,9 +22,20 @@ language sql stable security definer set search_path to 'public' as $$
   order by c.lead_id, r.created_at desc;
 $$;
 
+-- when did WE last text this seller: team texts and bot follow-ups count; the bot's instant answers do not (a person still has to act)
+create or replace function d4d_last_out(p_lead_id bigint) returns timestamptz
+language sql stable security definer set search_path to 'public' as $$
+  with ids as (select distinct contact_id from d4d_bot_queue where lead_id=p_lead_id and coalesce(contact_id,'')<>'')
+  select max(m.date_added) from ghl_messages m join ids on ids.contact_id=m.contact_id
+  where m.direction='outbound'
+    and not exists (select 1 from bot_outbox o where o.contact_id=m.contact_id and o.status='sent' and o.note='d4d'
+        and o.message not like 'Hi, just following up%' and abs(extract(epoch from (m.date_added-o.sent_at)))<120);
+$$;
+
 create or replace function d4d_board_replies(lead_ids bigint[]) returns jsonb
 language sql stable security definer set search_path to 'public' as $$
-  select coalesce(jsonb_object_agg(i.id::text, jsonb_build_object('category', k.category, 'source', k.source, 'text', r.incoming, 'at', r.at)), '{}'::jsonb)
+  select coalesce(jsonb_object_agg(i.id::text, jsonb_build_object('category', k.category, 'source', k.source, 'text', r.incoming, 'at', r.at,
+      'since', greatest(r.at, case when k.source='person' then k.updated_at end), 'out', d4d_last_out(i.id))), '{}'::jsonb)
   from unnest(lead_ids) i(id)
   left join d4d_latest_replies() r on r.lead_id=i.id
   left join d4d_reply_class k on k.lead_id=i.id
@@ -71,7 +82,7 @@ language sql stable security definer set search_path to 'public' as $$
   limit 40;
 $$;
 
-revoke all on function d4d_latest_replies(), d4d_board_replies(bigint[]), d4d_set_reply_class(bigint,text), d4d_replies_to_sort() from public, anon, authenticated;
+revoke all on function d4d_last_out(bigint), d4d_latest_replies(), d4d_board_replies(bigint[]), d4d_set_reply_class(bigint,text), d4d_replies_to_sort() from public, anon, authenticated;
 grant execute on function d4d_board_replies(bigint[]), d4d_set_reply_class(bigint,text) to authenticated;
 grant execute on function d4d_replies_to_sort() to service_role;
 

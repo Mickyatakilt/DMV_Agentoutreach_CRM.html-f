@@ -1352,6 +1352,7 @@ async function sendGhlSms(contactId){
     var d = await r.json().catch(function(){ return {}; });
     if(d && d.ok){
       inp.value = '';
+      if(modalLead && d4dReplies[modalLead.id]){ d4dReplies[modalLead.id].out=new Date().toISOString(); d4dBoardRepaint(); }
       if(st){ st.style.color='var(--green)'; st.textContent='Sent ✓'; }
       loadGhlSms(contactId); // refresh so the just-sent text appears in the thread
     } else {
@@ -11763,19 +11764,29 @@ function d4dPickBarHTML(){
 // ---- D4D Board: who replied, and who needs a call ----
 // ---- Hot Leads tab: the same sellers as the Board's Hot box (AI-sorted replies plus ones the team placed) ----
 var d4dBoardOnce=false;
-function d4dHotList(noDate){ return d4dBoardData(noDate).filter(function(x){ return x.col==='hot'; }); }
+function d4dHotList(noDate){ return d4dBoardData(noDate).filter(function(x){ return x.col==='hot' && !d4dHotWaiting(x.l); }); }
+// Texted and waiting: leaves Hot Leads. Back when they reply, when the follow-up date arrives, or after 2 quiet days if no date is set.
+function d4dHotWaiting(l){
+  var r=d4dReplies[l.id]||{};
+  if(!r.out || (r.since && new Date(r.out)<=new Date(r.since))) return false;
+  var day=new Date(r.out).toLocaleDateString('en-CA',{timeZone:'America/New_York'}), today=d4dHistTodayET(), fu=l.followUpDate||'';
+  if(fu>day) return fu>today;
+  return (Date.parse(today)-Date.parse(day))<2*86400000;
+}
 function d4dHotBodyHTML(){
   var list=d4dHotList();
+  var waiting=d4dBoardData().filter(function(x){ return x.col==='hot' && d4dHotWaiting(x.l); }).length;
   return (d4dBoardErr?'<div style="color:#b91c1c;font-size:12.5px;margin-bottom:8px">'+esc(d4dBoardErr)+'</div>':'')
+    +(waiting?'<div style="font-size:12px;color:#64748b;margin-bottom:8px">'+waiting+' texted and waiting (still on the Board)</div>':'')
     +d4dPickBarHTML()
     +'<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:8px;align-items:start">'+list.map(d4dBoardCardHTML).join('')+'</div>'
-    +(list.length?'':'<div style="color:#94a3b8;padding:24px 0;text-align:center">No hot leads yet. Open any lead and choose Move to: Hot.</div>');
+    +(list.length?'':'<div style="color:#94a3b8;padding:24px 0;text-align:center">Nothing to do in Hot Leads right now.</div>');
 }
 function renderD4DHotTabHTML(){
   d4dBoardLoad();
   clearTimeout(d4dBoardTimer);
   d4dBoardTimer=setTimeout(function pollHot(){ if(activeSection==='d4d'&&d4dTab==='hot'){ d4dBoardLoad(); d4dBoardTimer=setTimeout(pollHot,30000); } },30000);
-  return '<p style="font-size:12px;color:var(--text3);margin:-4px 0 12px">Sellers who want an offer, price or call, plus any lead you move to Hot. Oldest follow-up first.</p>'
+  return '<p style="font-size:12px;color:var(--text3);margin:-4px 0 12px">Hot sellers waiting on you. After you text one it leaves, and comes back when they reply or the follow-up date arrives.</p>'
     +'<div id="d4dhot-body">'+d4dHotBodyHTML()+'</div>';
 }
 var D4DBOARD_COLS=[['hot','Hot','#dc2626'],['warm','Warm','#b45309'],['cold','Cold','#2563eb'],['unknown','Unknown','#64748b'],['call','Need call','#0f766e']];
@@ -11854,7 +11865,7 @@ async function d4dSetCategory(id,cat,dateOk){
   if(!cat) return;
   if(cat==='cold' && !dateOk){ d4dColdAsk(id); return false; }  // Cold always needs a follow-up date
   var prev=d4dReplies[id];
-  d4dReplies[id]=Object.assign({},prev,{category:cat==='clear'?null:cat,source:'person'});
+  d4dReplies[id]=Object.assign({},prev,{category:cat==='clear'?null:cat,source:'person',since:new Date().toISOString()});
   d4dBoardRepaint(); d4dPanelRefresh(id);
   try{
     var r=await fetch(SUPABASE_URL+'/rest/v1/rpc/d4d_set_reply_class',{ method:'POST', headers:{ 'apikey':SUPABASE_KEY, 'Authorization':'Bearer '+sbAuthToken(), 'Content-Type':'application/json' }, body:JSON.stringify({p_lead_id:id,p_category:cat}) });
