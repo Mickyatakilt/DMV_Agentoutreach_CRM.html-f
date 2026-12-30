@@ -11593,6 +11593,7 @@ function rvBulkBarHTML(items){
   return items.length===0 ? '' :
     '<div id="rv-bulkbar" style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;background:var(--bg2,#f8fafc);border:1px solid var(--border,#e2e8f0);border-radius:10px;padding:10px 14px;margin-bottom:12px">'
       +'<span id="rv-bulk-count" style="font-size:13px;font-weight:600;color:var(--text2)">0 selected</span>'
+      +(activeSection==='d4d'&&d4dTab==='leads'?'<button id="rv-hot-btn" class="btn btn-sm" onclick="d4dSendHotSelected()" disabled style="font-weight:700;background:#dc2626;color:#fff;border:1px solid #dc2626">&#128293; Send to Hot Leads</button>':'')
       +'<button id="rv-skiptrace-btn" class="btn btn-primary btn-sm" onclick="rvSkipTraceSelected()" disabled style="font-weight:700">&#128269; Find Numbers (Skip Trace)</button>'
       +'<button id="rv-d4dbot-btn" class="btn btn-sm" onclick="d4dBotOpen()" disabled style="font-weight:700;background:#0f766e;color:#fff;border:1px solid #0f766e" title="Text the selected leads with the D4D text bot (opener now, 24h + day-3 follow-ups automatic)">&#129302; D4D Text Bot</button>'
       +'<button id="rv-export-btn" class="btn btn-white btn-sm" onclick="rvExportSelected()" disabled style="font-weight:700">&#11015; Download (Name + Phone)</button>'
@@ -11983,6 +11984,19 @@ function renderD4DLeadsTabHTML(){
 function d4dIsHot(l){ return !!l && l.d4dStatus==='hot' || (isD4DRow(l) && !!l.followUpDate && l.d4dStatus!=='mail_queued' && l.d4dStatus!=='mail_sent' && l.d4dStatus!=='muna'); }
 // Once a lead has been texted it leaves Hot Leads; the Board tracks it from there.
 function d4dTexted(l){ return plGet(l).some(function(n){ return +n.texts>0; }); }
+async function d4dSendHotSelected(){
+  var picked=Array.from(reviewSel).map(function(k){ var p=k.split(':'); return p[0]==='lead'?leads.find(function(x){ return x.id===+p[1]; }):null; }).filter(Boolean);
+  if(!picked.length){ showToast('Select at least one lead first','error'); return; }
+  var go=picked.filter(function(l){ return !d4dContacted(l); }), skipped=picked.length-go.length;
+  go.forEach(function(l){
+    l.d4dStatus='hot';
+    l.activityLog=(l.activityLog||[]).concat([{ at:new Date().toISOString(), by:(currentUser&&currentUser.name)||'Me', note:'Sent to D4D Hot Leads', type:'Hot Lead' }]);
+  });
+  reviewSel.clear(); save(); d4dRefreshTab();
+  var oks=await Promise.all(go.map(function(l){ return saveLeadToSupabase(l); }));
+  if(oks.some(function(ok){ return !ok; })) showToast('Cloud sync failed for some -- check your connection','error');
+  else showToast(go.length+' added to Hot Leads'+(skipped?', '+skipped+' already texted stayed here':''),'success');
+}
 async function d4dSendHot(id){
   var l=leads.find(function(x){return x.id===id;});
   if(!l){ showToast('Lead not found','error'); return; }
@@ -13878,6 +13892,7 @@ function rvUpdateBar(){
   var b=document.getElementById('rv-skiptrace-btn'); if(b) b.disabled=(n===0);
   var e=document.getElementById('rv-export-btn'); if(e) e.disabled=(n===0);
   var bb=document.getElementById('rv-d4dbot-btn'); if(bb) bb.disabled=(n===0);
+  var hb=document.getElementById('rv-hot-btn'); if(hb) hb.disabled=(n===0);
   d4dBotRefreshSoon();
   var d=document.getElementById('rv-delete-btn'); if(d) d.disabled=(n===0);
   var mc=document.getElementById('d4d-mail-csv-btn'); if(mc) mc.disabled=(n===0);
