@@ -10,16 +10,22 @@ create table if not exists d4d_reply_class (
 alter table d4d_reply_class enable row level security;  -- reached only through the functions below
 
 -- newest seller reply per texted D4D lead
+create index if not exists ghl_messages_contact_dir_date on ghl_messages (contact_id, direction, date_added desc);
+create index if not exists bot_outbox_contact on bot_outbox (contact_id);
+create index if not exists bot_replies_contact_created on bot_replies (contact_id, created_at);
+create index if not exists bot_replies_phone10 on bot_replies ((right(regexp_replace(phone,'\D','','g'),10)), created_at) where coalesce(incoming,'')<>'';
 create or replace function d4d_latest_replies() returns table(lead_id bigint, incoming text, at timestamptz)
 language sql stable security definer set search_path to 'public' as $$
   with c as (
     select q.lead_id, q.contact_id, right(regexp_replace(q.phone,'\D','','g'),10) p, min(q.sent_at) first_sent
-    from d4d_bot_queue q where q.status='sent' and q.kind<>'handoff' group by 1,2,3)
-  select distinct on (c.lead_id) c.lead_id, r.incoming, r.created_at
-  from c join bot_replies r
-    on (r.contact_id=c.contact_id or right(regexp_replace(r.phone,'\D','','g'),10)=c.p) and r.created_at>=c.first_sent
-  where coalesce(r.incoming,'')<>''
-  order by c.lead_id, r.created_at desc;
+    from d4d_bot_queue q where q.status='sent' and q.kind<>'handoff' group by 1,2,3),
+  m as (
+    select c.lead_id, r.incoming, r.created_at from c join bot_replies r
+      on r.contact_id=c.contact_id and r.created_at>=c.first_sent where coalesce(r.incoming,'')<>''
+    union all
+    select c.lead_id, r.incoming, r.created_at from c join bot_replies r
+      on right(regexp_replace(r.phone,'\D','','g'),10)=c.p and r.created_at>=c.first_sent where coalesce(r.incoming,'')<>'')
+  select distinct on (m.lead_id) m.lead_id, m.incoming, m.created_at from m order by m.lead_id, m.created_at desc;
 $$;
 
 -- when did WE last text this seller: team texts and bot follow-ups count; the bot's instant answers do not (a person still has to act)
@@ -49,7 +55,7 @@ declare ids text[];
 begin
   select coalesce(array_agg(distinct contact_id),'{}') into ids from d4d_bot_queue where lead_id=p_lead_id and coalesce(contact_id,'')<>'';
   if p_category='cold' then
-    if not exists (select 1 from leads where id=p_lead_id and coalesce(follow_up_date,'')<>'') then
+    if not exists (select 1 from leads where id=p_lead_id and coalesce(follow_up_date::text,'')<>'') then
       raise exception 'a Cold lead needs a follow-up date';
     end if;
     update d4d_bot_queue set status='cancelled', note='moved to Cold - lead status' where lead_id=p_lead_id and status='pending';

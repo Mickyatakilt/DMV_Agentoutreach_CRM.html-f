@@ -1,4 +1,4 @@
-// d4d-reply-sort: AI (gpt-4o-mini) labels each new D4D seller reply hot / warm / unknown / no. NOT DEPLOYED YET.
+// d4d-reply-sort: AI (gpt-4o-mini) labels each new D4D seller reply hot / warm / unknown / no.
 // GET ?secret=<bot_webhook_secret>. Reads d4d_replies_to_sort(), writes d4d_reply_class + ai_usage. Never touches GHL.
 import { createClient } from 'jsr:@supabase/supabase-js@2';
 const json = (b: unknown, s = 200) => new Response(JSON.stringify(b), { status: s, headers: { 'Content-Type': 'application/json' } });
@@ -11,10 +11,11 @@ const SYS = 'You label a home seller\'s text reply to a real-estate buyer. categ
 
 Deno.serve(async (req) => {
   const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
-  const { data: cf } = await admin.from('app_config').select('value').eq('key', 'bot_webhook_secret');
-  const sec = cf?.[0]?.value || '';
+  const { data: cf } = await admin.from('app_config').select('key,value').in('key', ['bot_webhook_secret', 'openai_key']);
+  const c: any = Object.fromEntries((cf || []).map((r: any) => [r.key, r.value]));
+  const sec = c.bot_webhook_secret || '';
   if (!sec || new URL(req.url).searchParams.get('secret') !== sec) return json({ ok: false, reason: 'bad_secret' }, 401);
-  const key = Deno.env.get('OPENAI_API_KEY') || '';
+  const key = Deno.env.get('OPENAI_API_KEY') || c.openai_key || '';
   if (!key) return json({ ok: false, reason: 'no_openai_key' }, 500);
   const { data: rows, error } = await admin.rpc('d4d_replies_to_sort');
   if (error) return json({ ok: false, error: error.message }, 500);
