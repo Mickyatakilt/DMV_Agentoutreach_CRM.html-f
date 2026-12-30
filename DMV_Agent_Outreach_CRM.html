@@ -11595,7 +11595,7 @@ function rvBulkBarHTML(items){
       +'<span id="rv-bulk-count" style="font-size:13px;font-weight:600;color:var(--text2)">0 selected</span>'
       +(activeSection==='d4d'&&d4dTab==='leads'?'<button id="rv-hot-btn" class="btn btn-sm" onclick="d4dSendHotSelected()" disabled style="font-weight:700;background:#dc2626;color:#fff;border:1px solid #dc2626">&#128293; Send to Hot Leads</button>':'')
       +'<button id="rv-skiptrace-btn" class="btn btn-primary btn-sm" onclick="rvSkipTraceSelected()" disabled style="font-weight:700">&#128269; Find Numbers (Skip Trace)</button>'
-      +'<button id="rv-d4dbot-btn" class="btn btn-sm" onclick="d4dBotOpen()" disabled style="font-weight:700;background:#0f766e;color:#fff;border:1px solid #0f766e" title="Text the selected leads with the D4D text bot (opener now, 24h + day-3 follow-ups automatic)">&#129302; D4D Text Bot</button>'
+      +'<button id="rv-d4dbot-btn" class="btn btn-sm" onclick="d4dBotOpen()" disabled style="font-weight:700;background:#0f766e;color:#fff;border:1px solid #0f766e" title="Text the selected leads with the D4D text bot (opener now, 48h follow-up, then a second wireless number, then hand-off; automatic)">&#129302; D4D Text Bot</button>'
       +'<button id="rv-export-btn" class="btn btn-white btn-sm" onclick="rvExportSelected()" disabled style="font-weight:700">&#11015; Download (Name + Phone)</button>'
       +'<button id="rv-delete-btn" class="btn btn-danger btn-sm" onclick="rvDeleteSelected()" disabled style="font-weight:700">&#128465; Remove selected</button>'
       +'<button class="btn btn-secondary btn-sm" onclick="rvClearSel()">Clear</button>'
@@ -13423,7 +13423,7 @@ function rvClearSel(){
 // Update the count + enable/disable the button, without re-rendering the list.
 // ===== D4D TEXT BOT (Review/D4D tabs) ===========================================================
 // Button next to Find Numbers: tick leads -> pick the opener -> send now or schedule -> the d4d-bot-enroll
-// function queues text 1; d4d-bot-send (cron) sends it 9:30am-7pm NY, then texts 2 (24h) and 3 (day 3)
+// function queues text 1; d4d-bot-send (cron) sends it 9:30am-7pm NY, then the follow-up (48h), second wireless number and hand-off
 // automatically unless the seller replies (then the normal Seller Bot takes over). Circles tick on send.
 var D4DBOT_URL = SUPABASE_URL + '/functions/v1/d4d-bot-enroll';
 var d4dBotData = {};      // lead id -> {rows:[...], phones:[...]} from the d4d_bot_status RPC
@@ -13510,7 +13510,7 @@ function renderD4DBotTabHTML(){
   d4dBotLoadList();
   clearTimeout(d4dBotListTimer);
   d4dBotListTimer=setTimeout(function pollBot(){ if(activeSection==='d4d'&&d4dTab==='bot'){ d4dBotLoadList(); d4dBotListTimer=setTimeout(pollBot,30000); } },30000);
-  return '<p style="font-size:12px;color:var(--text3);margin:-4px 0 12px">Every lead in the D4D text bot. Text 1 goes out when you queue it (9:30am-7pm NY), text 2 about 24 hours later, then the hand-off to the assigned teammate 24 hours after text 2 if the seller never replied. A reply cancels the rest and the Seller Bot takes over. Updates every 30 seconds.</p>'
+  return '<p style="font-size:12px;color:var(--text3);margin:-4px 0 12px">Every lead in the D4D text bot. Text 1 goes out when you queue it (9:30am-7pm NY), a follow-up 48 hours later, then (24 hours on) a second wireless number with its own follow-up after 48 hours, then the hand-off 48 hours after the last follow-up if the seller never replied. A reply cancels the rest and the Seller Bot takes over. Updates every 30 seconds.</p>'
     +''+d4dPickBarHTML()+'<div class="table-container"><div class="table-wrap"><table><thead><tr><th style="width:30px"></th><th>Lead</th><th>Phone</th><th>Text 1</th><th>Text 2</th><th>Hand-off</th><th>Follow-up</th><th>Status</th><th></th></tr></thead><tbody id="d4dbot-tab-body">'+d4dBotTabRowsHTML()+'</tbody></table></div></div>';
 }
 function d4dBotRefreshSoon(){ if(d4dBotTimer) return; d4dBotTimer=setTimeout(function(){ d4dBotTimer=null; d4dBotRefresh(); },400); }

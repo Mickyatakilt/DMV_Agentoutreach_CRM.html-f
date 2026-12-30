@@ -296,6 +296,17 @@ Deno.serve(async (req) => {
           }
         }
 
+        // never hand off sooner than 48h after our last follow-up (second number unusable, or a row scheduled under the old 24h timing)
+        if (m.kind === 'handoff' && !marked && (Number(m.max_step) || 2) <= 2) {
+          const { data: s2 } = await admin.from('d4d_bot_queue').select('sent_at').eq('lead_id', m.lead_id).eq('phone', m.phone).eq('step', 2).eq('status', 'sent').limit(1);
+          const due = s2 && s2[0] && s2[0].sent_at ? new Date(s2[0].sent_at).getTime() + 48 * 3600 * 1000 : 0;
+          if (due > Date.now()) {
+            await admin.from('d4d_bot_queue').update({ status: 'pending', claimed_at: null, send_at: new Date(due).toISOString() }).eq('id', m.id).eq('status', 'sending');
+            out.push({ id: m.id, step: m.step, kind: m.kind, status: 'postponed', note: 'waiting 48h after the follow-up' });
+            continue;
+          }
+        }
+
         // ---- HAND-OFF (no text): seller never replied to the scripted texts -> assign the lead to the hand-off person ----
         if (m.kind === 'handoff') {
           const stamp = new Date().toISOString(), todayStr = stamp.slice(0, 10);
