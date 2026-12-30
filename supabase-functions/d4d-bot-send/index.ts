@@ -17,6 +17,8 @@
 // v17 (Mike): SECOND NUMBER. app_config d4d_bot_second_number = 'on' (anything else = off). When the no-reply hand-off comes due, a lead with another
 // untexted number gets that number first (opener + one follow-up). The FIRST number's hand-off row is never removed: it is only postponed (note
 // 'second number ...'), so the lead still reaches a person if anything goes wrong. That note is the only thing that switches the new code on.
+// v18 (Mike): timing text 1 -> 48h follow-up -> 24h second number -> 48h its follow-up -> 48h hand-off (one number: hand-off 48h after the follow-up).
+//     The second number must be a known wireless number.
 // v8 (2026-11-02, Mike): the hand-off email never goes to contact@mestate.info (bot-DOWN alerts only): notify_email unless it is that address, else the login email. Nothing else changed.
 import { createClient } from 'jsr:@supabase/supabase-js@2';
 
@@ -65,6 +67,17 @@ function plGet(l: any): any[] {
   });
   return list;
 }
+// numbers skiptrace marked as cell phones (the "(wireless):" lines in the notes); the main number is skiptrace's best cell
+function wirelessSet(l: any): Set<string> {
+  const out = new Set<string>();
+  String(l.notes || '').split('\n').forEach((line) => {
+    const m = line.match(/^\s*(?:Backup\s*\d+\s*\(wireless\)|Other cells \(backup\)):\s*(.+)$/i);
+    if (m) m[1].split(',').forEach((n) => { if (d10(n).length === 10) out.add(d10(n)); });
+  });
+  plGet(l).forEach((p) => { if (p.role === 'main') out.add(d10(p.n)); });
+  return out;
+}
+const secondCandidates = (l: any, first: string): any[] => { const w = wirelessSet(l); return plGet(l).filter((p) => p.status !== 'wrong' && d10(p.n).length === 10 && d10(p.n) !== d10(first) && !(Number(p.texts) > 0) && w.has(d10(p.n))); };
 async function sendMail(to: string[], subject: string, h: any): Promise<boolean> {
   if (!RESEND_KEY || !to.length) return false;
   const link = h.lead_id ? APP_URL + '?open=lead:' + parseInt(h.lead_id, 10) : APP_URL;
@@ -263,8 +276,7 @@ Deno.serve(async (req) => {
           const { data: any2, error: a2e } = await admin.from('d4d_bot_queue').select('phone').eq('lead_id', m.lead_id).neq('phone', m.phone).limit(1);
           let next: any = null;
           if (!a2e && !(any2 && any2.length)) {
-            for (const p of list) {
-              if (p.status === 'wrong' || d10(p.n).length !== 10 || d10(p.n) === d10(m.phone) || Number(p.texts) > 0) continue;
+            for (const p of secondCandidates(lead, m.phone)) {
               const { data: used, error: uErr } = await admin.from('d4d_bot_queue').select('id').in('phone', [p.n, d10(p.n), '+1' + d10(p.n)]).limit(1);
               if (!uErr && !(used && used.length)) { next = p; break; }
             }
@@ -275,7 +287,7 @@ Deno.serve(async (req) => {
             const { data: ins2, error: ie } = await admin.from('d4d_bot_queue').insert({ lead_id: m.lead_id, phone: next.n, contact_id: null, name: m.name, address: m.address, created_by: m.created_by, max_step: 2, from_number: m.from_number || null, step: 1, kind: 'text', message: opener, note: 'second number', send_at: new Date().toISOString() }).select('status');
             // the database can silently cancel a blocked number on insert: then hand off now
             if (!ie && ins2 && ins2[0] && ins2[0].status === 'pending') {
-              const { error: pe } = await admin.from('d4d_bot_queue').update({ status: 'pending', claimed_at: null, note: 'second number in progress', send_at: new Date(Date.now() + 96 * 3600 * 1000).toISOString() }).eq('id', m.id).eq('status', 'sending');
+              const { error: pe } = await admin.from('d4d_bot_queue').update({ status: 'pending', claimed_at: null, note: 'second number in progress', send_at: new Date(Date.now() + 168 * 3600 * 1000).toISOString() }).eq('id', m.id).eq('status', 'sending');
               if (pe) await alert('d4d_handoff_error', 'Lead ' + m.lead_id + ': hand-off could not be postponed: ' + pe.message);
               out.push({ id: m.id, step: m.step, kind: m.kind, status: 'postponed', note: 'trying the second number' });
               continue;
@@ -375,12 +387,12 @@ Deno.serve(async (req) => {
         const maxStep = Number(m.max_step) || 2;
         const next: any = { lead_id: m.lead_id, phone: m.phone, contact_id: contactId, name: m.name, address: m.address, created_by: m.created_by, max_step: maxStep, from_number: m.from_number || null, ...(isSecond ? { note: 'second number' } : {}) };
         if (m.step === 1) {
-          Object.assign(next, { step: 2, kind: 'text', message: render(tpl.step2 || '', m.address || ''), send_at: new Date(Date.now() + 24 * 3600 * 1000).toISOString() });
+          Object.assign(next, { step: 2, kind: 'text', message: render(tpl.step2 || '', m.address || ''), send_at: new Date(Date.now() + 48 * 3600 * 1000).toISOString() });
         } else if (m.step === 2 && firstRow) {
-          // second number finished: the postponed hand-off runs 24h from now (no second hand-off row)
-          await admin.from('d4d_bot_queue').update({ send_at: new Date(Date.now() + 24 * 3600 * 1000).toISOString() }).eq('id', firstRow.id).eq('status', 'pending');
+          // second number finished: the postponed hand-off runs 48h from now (no second hand-off row)
+          await admin.from('d4d_bot_queue').update({ send_at: new Date(Date.now() + 48 * 3600 * 1000).toISOString() }).eq('id', firstRow.id).eq('status', 'pending');
         } else if (m.step === 2 && maxStep <= 2) {
-          Object.assign(next, { step: 3, kind: 'handoff', message: 'HAND-OFF to ' + handoffTo, send_at: new Date(Date.now() + 24 * 3600 * 1000).toISOString() });
+          Object.assign(next, { step: 3, kind: 'handoff', message: 'HAND-OFF to ' + handoffTo, send_at: new Date(Date.now() + (c.d4d_bot_second_number === 'on' && secondCandidates(lead, m.phone).length ? 24 : 48) * 3600 * 1000).toISOString() });
         } else if (m.step === 2) {
           const { data: s1 } = await admin.from('d4d_bot_queue').select('sent_at').eq('lead_id', m.lead_id).eq('phone', m.phone).eq('step', 1).eq('status', 'sent').limit(1);
           const base = (s1 && s1[0] && s1[0].sent_at) ? new Date(s1[0].sent_at).getTime() : Date.now();
