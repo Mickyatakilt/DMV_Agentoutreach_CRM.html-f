@@ -11876,6 +11876,7 @@ function d4dDrawer(l){
     +'<select aria-label="Move to" onchange="d4dSetCategory('+l.id+',this.value)" style="padding:5px 8px;border:1px solid var(--border,#e2e8f0);border-radius:6px"><option value="">Move to...</option><option value="hot">Hot</option><option value="warm">Warm</option><option value="cold">Cold</option><option value="unknown">Unknown</option></select>';
   var rows=(d4dBoardRows[l.id]&&d4dBoardRows[l.id].rows)||[];
   d.querySelector('select').value=d4dBoardColumn(l,rows,d4dBoardStage(rows,d4dBoardNumbers(l,rows))).replace('call','');
+  var h=o.querySelector('.modal-title'); if(h && l.address) h.innerHTML=d4dAddrHTML(l);
   col.insertBefore(d,col.firstChild);
 }
 async function d4dBackToLeads(id){ await d4dSetCategory(id,'clear'); await d4dUnhot(id); }
