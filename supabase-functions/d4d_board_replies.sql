@@ -39,7 +39,7 @@ language sql stable security definer set search_path to 'public' as $$
   from unnest(lead_ids) i(id)
   left join d4d_latest_replies() r on r.lead_id=i.id
   left join d4d_reply_class k on k.lead_id=i.id
-  where r.lead_id is not null or k.lead_id is not null;
+  where r.lead_id is not null or k.lead_id is not null or d4d_last_out(i.id) is not null;
 $$;
 
 -- Cold = no automatic texts at all: drop queued ones and pause the bots for this seller. Leaving Cold lifts only that pause.

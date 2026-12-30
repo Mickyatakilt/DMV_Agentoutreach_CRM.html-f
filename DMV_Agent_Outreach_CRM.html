@@ -1352,7 +1352,7 @@ async function sendGhlSms(contactId){
     var d = await r.json().catch(function(){ return {}; });
     if(d && d.ok){
       inp.value = '';
-      if(modalLead){ d4dSentNow[modalLead.id]=new Date().toISOString(); d4dBoardRepaint(); }
+      if(modalLead && isD4DLead(modalLead)){ d4dMarkTexted(modalLead.id); d4dBoardRepaint(); }
       if(st){ st.style.color='var(--green)'; st.textContent='Sent ✓'; }
       loadGhlSms(contactId); // refresh so the just-sent text appears in the thread
     } else {
@@ -11984,6 +11984,17 @@ function renderD4DLeadsTabHTML(){
 function d4dIsHot(l){ return !!l && l.d4dStatus==='hot' || (isD4DRow(l) && !!l.followUpDate && l.d4dStatus!=='mail_queued' && l.d4dStatus!=='mail_sent' && l.d4dStatus!=='muna'); }
 // Once a lead has been texted it leaves Hot Leads; the Board tracks it from there.
 function d4dTexted(l){ return plGet(l).some(function(n){ return +n.texts>0; }); }
+// a text sent by hand is saved on the lead, so it stays out of Hot Leads after a reload
+function d4dMarkTexted(id){
+  d4dSentNow[id]=new Date().toISOString();
+  var l=plLead(id); if(!l) return;
+  var list=plGet(l); if(!list.length) return;
+  l.phones=list;
+  var p=list.find(function(x){ return x.status!=='wrong'; })||list[0], bits=plBits(p,'text'), i=bits.indexOf(0);
+  if(i>-1) bits[i]=1;
+  p.texts=Math.max((+p.texts||0)+(i>-1?1:0),1);
+  plSave(l);
+}
 async function d4dSendHotSelected(){
   var picked=Array.from(reviewSel).map(function(k){ var p=k.split(':'); return p[0]==='lead'?leads.find(function(x){ return x.id===+p[1]; }):null; }).filter(Boolean);
   if(!picked.length){ showToast('Select at least one lead first','error'); return; }
