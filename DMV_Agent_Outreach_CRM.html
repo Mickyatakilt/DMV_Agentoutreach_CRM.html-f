@@ -11867,7 +11867,7 @@ function d4dDueHTML(data){
   return '<div style="border:1px solid #fca5a5;background:var(--surface,#fff);border-radius:10px;padding:8px 12px;margin-bottom:12px">'
     +'<div style="font-size:13px;font-weight:800;color:#b91c1c">Follow-ups due ('+due.length+')</div>'
     +(due.length?'<div style="max-height:160px;overflow-y:auto">'+due.map(function(x){
-      return '<div onclick="d4dPanelOpen('+x.l.id+')" style="display:flex;gap:8px;justify-content:space-between;font-size:12.5px;padding:5px 0;border-top:1px solid var(--border,#e2e8f0);cursor:pointer"><span><b>'+label[x.col]+'</b> &middot; '+esc(x.l.address||'')+'</span><span style="white-space:nowrap;color:'+(x.l.followUpDate<t?'#b91c1c':'#b45309')+'">'+esc(x.l.followUpDate)+'</span></div>';
+      return '<div onclick="d4dPanelOpen('+x.l.id+')" style="display:flex;gap:8px;justify-content:space-between;font-size:12.5px;padding:5px 0;border-top:1px solid var(--border,#e2e8f0);cursor:pointer"><span><b>'+label[x.col]+'</b> &middot; '+d4dAddrHTML(x.l)+'</span><span style="white-space:nowrap;color:'+(x.l.followUpDate<t?'#b91c1c':'#b45309')+'">'+esc(x.l.followUpDate)+'</span></div>';
     }).join('')+'</div>':'<div style="font-size:12px;color:#94a3b8">Nothing due</div>')+'</div>';
 }
 // ---- In D4D the full lead window opens docked on the right (texts, calls, comments, everything) ----
@@ -13529,7 +13529,7 @@ function d4dBotTabRowsHTML(){
       : rows.some(function(q){return q.status==='failed';})?'<span style="color:#b91c1c;font-weight:800">&#9888; Problem</span>'
       : rows.some(function(q){return q.status==='pending'||q.status==='sending';})?'<span style="color:#075985;font-weight:800">Waiting</span>'
       : '<span style="color:#475569">Done</span>';
-    return '<tr><td style="padding:8px 6px;text-align:center">'+d4dCheckHTML(x.lead_id)+'</td><td style="padding:8px 10px"><b>'+esc(x.name||'')+'</b><br><span style="font-size:12px;color:var(--text2)">'+esc(x.address||'')+'</span></td>'
+    return '<tr><td style="padding:8px 6px;text-align:center">'+d4dCheckHTML(x.lead_id)+'</td><td style="padding:8px 10px"><b>'+esc(x.name||'')+'</b><br><span style="font-size:12px;color:var(--text2)">'+d4dAddrHTML(leads.find(function(y){ return y.id===+x.lead_id; })||{address:x.address})+'</span></td>'
       +'<td style="padding:8px 10px;white-space:nowrap">'+esc(rvFmtPhone(x.phone))+'</td>'
       +'<td style="padding:8px 10px">'+d4dBotCell(rows,1)+'</td>'
       +'<td style="padding:8px 10px">'+d4dBotCell(rows,2)+'</td>'
