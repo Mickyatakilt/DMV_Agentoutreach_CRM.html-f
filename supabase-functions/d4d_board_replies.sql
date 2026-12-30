@@ -28,7 +28,7 @@ language sql stable security definer set search_path to 'public' as $$
   with ids as (select distinct contact_id from d4d_bot_queue where lead_id=p_lead_id and coalesce(contact_id,'')<>'')
   select max(m.date_added) from ghl_messages m join ids on ids.contact_id=m.contact_id
   where m.direction='outbound'
-    and not exists (select 1 from bot_outbox o where o.contact_id=m.contact_id and o.status='sent' and o.note='d4d'
+    and not exists (select 1 from bot_outbox o where o.contact_id=m.contact_id and o.status='sent'
         and o.message not like 'Hi, just following up%' and abs(extract(epoch from (m.date_added-o.sent_at)))<120);
 $$;
 
@@ -55,11 +55,15 @@ begin
     update d4d_bot_queue set status='cancelled', note='moved to Cold - lead status' where lead_id=p_lead_id and status='pending';
     update bot_outbox set status='cancelled', note='moved to Cold' where contact_id=any(ids) and status='pending';
     insert into bot_contacts(contact_id,paused,paused_reason,updated_at)
-      select unnest(ids), true, 'D4D cold', now()
+      select unnest(ids), true, 'D4D cold: no auto-reply', now()
       on conflict (contact_id) do update set paused=true, updated_at=now(),
-        paused_reason=case when bot_contacts.paused then bot_contacts.paused_reason else 'D4D cold' end;
+        paused_reason=case
+          when bot_contacts.paused and coalesce(bot_contacts.paused_reason,'') ~* '(opt-?out|dnd|^D4D cold)' then bot_contacts.paused_reason
+          when bot_contacts.paused then 'D4D cold: no auto-reply | was: '||coalesce(bot_contacts.paused_reason,'')
+          else 'D4D cold: no auto-reply' end;
   else
-    update bot_contacts set paused=false, paused_reason=null, updated_at=now() where contact_id=any(ids) and paused_reason='D4D cold';
+    update bot_contacts set paused=(paused_reason like '%| was: %'), paused_reason=nullif(split_part(paused_reason,'| was: ',2),''), updated_at=now()
+      where contact_id=any(ids) and paused_reason like 'D4D cold%';
   end if;
 end $$;
 revoke all on function d4d_cold_texts(bigint,text) from public, anon, authenticated;

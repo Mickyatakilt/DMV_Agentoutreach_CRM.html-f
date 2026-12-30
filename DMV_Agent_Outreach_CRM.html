@@ -1352,7 +1352,7 @@ async function sendGhlSms(contactId){
     var d = await r.json().catch(function(){ return {}; });
     if(d && d.ok){
       inp.value = '';
-      if(modalLead && d4dReplies[modalLead.id]){ d4dReplies[modalLead.id].out=new Date().toISOString(); d4dBoardRepaint(); }
+      if(modalLead && d4dReplies[modalLead.id]){ d4dReplies[modalLead.id].out=d4dSentNow[modalLead.id]=new Date().toISOString(); d4dBoardRepaint(); }
       if(st){ st.style.color='var(--green)'; st.textContent='Sent ✓'; }
       loadGhlSms(contactId); // refresh so the just-sent text appears in the thread
     } else {
@@ -11790,6 +11790,7 @@ function renderD4DHotTabHTML(){
     +'<div id="d4dhot-body">'+d4dHotBodyHTML()+'</div>';
 }
 var D4DBOARD_COLS=[['hot','Hot','#dc2626'],['warm','Warm','#b45309'],['cold','Cold','#2563eb'],['unknown','Unknown','#64748b'],['call','Need call','#0f766e']];
+var d4dSentNow={}; // lead id -> when we just texted; the server copy lags up to 10 minutes
 var d4dReplies={}; // lead id -> {category, source, text, at} from the d4d_board_replies RPC
 var D4D_NO_RE=/opt.?out|DND|said no|not interested|wrong number|lead was removed/i;
 // Which column a lead belongs in; '' = not on the Board (said no, or nothing to act on yet).
@@ -11960,7 +11961,8 @@ async function d4dBoardLoad(){
     var replyFail=false;
     var out=await Promise.all([rpc('d4d_bot_status'),rpc('d4d_board_replies').catch(function(){ replyFail=true; return null; })]);
     if(seq!==d4dBoardSeq) return;
-    d4dBoardRows=out[0]; if(out[1]) d4dReplies=out[1]; d4dBoardErr=replyFail?'Could not refresh replies. The boxes may be out of date.':'';
+    d4dBoardRows=out[0]; if(out[1]) d4dReplies=out[1];
+    Object.keys(d4dSentNow).forEach(function(k){ var r=d4dReplies[k]; if(r && !(r.out>d4dSentNow[k])) r.out=d4dSentNow[k]; }); d4dBoardErr=replyFail?'Could not refresh replies. The boxes may be out of date.':'';
     Object.keys(out[0]).forEach(function(k){ var l=leads.find(function(y){ return y.id===+k; }); if(l && out[0][k].phones) l.phones=out[0][k].phones; });
   }catch(e){ if(seq!==d4dBoardSeq) return; d4dBoardErr='Could not refresh replies. The boxes may be out of date.'; }
   if(activeSection==='d4d') d4dBoardRepaint();
