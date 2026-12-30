@@ -11759,6 +11759,7 @@ function d4dPickBarHTML(){
   return '<div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin-bottom:10px">'
     +'<button class="btn btn-secondary btn-sm" onclick="rvToggleAll(true)">Select all</button>'
     +'<span id="rv-bulk-count" style="font-size:13px;font-weight:600;color:var(--text2)">'+reviewSel.size+' selected</span>'
+    +(d4dTab==='hot'?'<button id="rv-d4dbot-btn" class="btn btn-sm" onclick="d4dBotOpen()" '+(reviewSel.size?'':'disabled')+' style="font-weight:700;background:#0f766e;color:#fff;border:1px solid #0f766e">&#129302; D4D Text Bot</button>':'')
     +'<button id="rv-delete-btn" class="btn btn-danger btn-sm" onclick="rvDeleteSelected()" '+(reviewSel.size?'':'disabled')+'>&#128465; Delete selected</button>'
     +'<button class="btn btn-secondary btn-sm" onclick="rvClearSel()">Clear</button></div>';
 }
@@ -11767,7 +11768,7 @@ function d4dPickBarHTML(){
 var d4dBoardOnce=false;
 function d4dContacted(l){
   var rows=(d4dBoardRows[l.id]&&d4dBoardRows[l.id].rows)||[];
-  return d4dTexted(l) || !!d4dSentNow[l.id] || !!(d4dReplies[l.id]||{}).out || rows.some(function(q){ return q.kind!=='handoff'&&q.status==='sent'; });
+  return d4dTexted(l) || !!d4dSentNow[l.id] || !!(d4dReplies[l.id]||{}).out || rows.some(function(q){ return q.kind!=='handoff'&&(q.status==='sent'||q.status==='pending'||q.status==='sending'); });
 }
 function d4dHotList(){
   return leads.filter(function(l){ return !l.deleted && isD4DLead(l) && d4dIsHot(l) && l.d4dStatus!=='mail_queued' && l.d4dStatus!=='mail_sent' && l.d4dStatus!=='muna' && !d4dContacted(l) && d4dDateOK(l); })
@@ -13896,6 +13897,7 @@ async function d4dBotGo(){
   d4dBotClose();
   showToast('Queued '+r.queued+' text'+(r.queued!==1?'s':'')+(r.skipped?' ('+r.skipped+' skipped)':''),'success');
   d4dBotRefresh();
+  reviewSel.clear(); await d4dBoardLoad(); d4dRefreshTab();
 }
 function rvUpdateBar(){
   var n=reviewSel.size;
