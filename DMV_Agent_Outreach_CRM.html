@@ -11836,7 +11836,7 @@ function d4dColdAsk(id){
   var m=document.createElement('div'); m.id='d4d-cold';
   m.style.cssText='position:fixed;inset:0;z-index:350;background:rgba(15,23,42,.45);display:flex;align-items:center;justify-content:center';
   m.innerHTML='<div style="background:var(--surface,#fff);border-radius:12px;padding:18px;width:300px;max-width:90vw"><b>Move to Cold</b>'
-    +'<div style="font-size:12px;color:#64748b;margin:4px 0 10px">'+esc(l.address||'')+'</div>'
+    +'<div style="font-size:12px;color:#64748b;margin:4px 0 10px">'+d4dAddrHTML(l)+'</div>'
     +'<label style="font-size:12px;font-weight:700">Follow up on</label>'
     +'<input type="date" id="d4d-cold-date" min="'+d4dHistTodayET()+'" style="display:block;width:100%;margin:4px 0 12px;padding:6px;border:1px solid var(--border,#e2e8f0);border-radius:6px">'
     +'<div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn btn-secondary btn-sm" onclick="d4dColdClose()">Cancel</button><button class="btn btn-primary btn-sm" onclick="d4dColdSave('+id+')">Save</button></div></div>';
@@ -11938,6 +11938,12 @@ function d4dBoardData(noDate){
     // oldest follow-up first; no date last
     .sort(function(a,b){ var fa=a.l.followUpDate||'9999', fb=b.l.followUpDate||'9999'; return fa>fb?1:fa<fb?-1:0; });
 }
+// D4D address as a Google Maps link. webLink = the exact Street View the robot graded, when the lead has one.
+function d4dAddrHTML(l){
+  if(!l.address) return '(no address)';
+  var href=(l.webLink && /^https?:/i.test(l.webLink)) ? l.webLink : 'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(l.address);
+  return '<a href="'+esc(href)+'" target="_blank" rel="noopener" onclick="event.stopPropagation()" style="color:#2563eb;text-decoration:underline">'+esc(l.address)+'</a>';
+}
 function d4dBoardCardHTML(x){
   var l=x.l, r=d4dReplies[l.id]||{};
   var nums=x.nums.filter(function(n){ return !n.wrong; }).map(function(n){
@@ -11946,7 +11952,7 @@ function d4dBoardCardHTML(x){
   }).join('') || '<div style="font-size:11.5px;color:#b91c1c">No working number</div>';
   var move='<select aria-label="Move to" onclick="event.stopPropagation()" onchange="d4dSetCategory('+l.id+',this.value)" style="font-size:11px;padding:2px 4px;border:1px solid var(--border,#e2e8f0);border-radius:6px"><option value="">Move to...</option><option value="hot">Hot</option><option value="warm">Warm</option><option value="cold">Cold</option><option value="unknown">Unknown</option></select>';
   return '<div onclick="d4dPanelOpen('+l.id+')" style="background:var(--surface,#fff);border:1px solid var(--border,#e2e8f0);border-radius:8px;padding:8px;margin-top:7px;cursor:pointer">'
-    +'<div style="display:flex;gap:6px;align-items:flex-start">'+d4dCheckHTML(l.id)+'<div style="font-size:12.5px;font-weight:700;flex:1">'+esc(l.address||'(no address)')+'</div></div>'
+    +'<div style="display:flex;gap:6px;align-items:flex-start">'+d4dCheckHTML(l.id)+'<div style="font-size:12.5px;font-weight:700;flex:1">'+d4dAddrHTML(l)+'</div></div>'
     +'<div style="font-size:11.5px;color:#64748b;margin-bottom:3px">'+esc(l.name||'')+'</div>'
     +(r.text?'<div style="font-size:12px;background:var(--surface2,#f1f5f9);border-radius:6px;padding:5px 7px;margin:4px 0">&ldquo;'+esc(String(r.text).slice(0,140))+'&rdquo;</div>':'')
     +nums
