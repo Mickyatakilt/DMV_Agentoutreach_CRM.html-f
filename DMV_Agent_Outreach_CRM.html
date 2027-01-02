@@ -1988,6 +1988,147 @@ function ghlCall(contactId, event){
   window.open(GHL_CONTACTS_URL + 'detail/' + contactId + '?call=1', 'ghl_window');
 }
 
+// ===== NEED TO CALL ============================================================
+// One row per flagged record in crm_need_calls (kind = lead | task | probate).
+// Shows in the dashboard box as soon as it is flagged, with or without a date, and
+// stays until someone presses Called. Kept in its own table so saving a lead never
+// overwrites the flag.
+var NC_PATH='crm_need_calls';
+var crmNeedCalls=null, ncLoading=null, ncLoadedAt=0;
+function ncLoad(force){
+  if(ncLoading) return ncLoading;
+  if(!force && crmNeedCalls!==null && Date.now()-ncLoadedAt<60000) return Promise.resolve(false);
+  var before=JSON.stringify(crmNeedCalls);
+  ncLoading=ncAuth().then(function(){ return sbFetch(NC_PATH+'?select=*&order=created_at.asc'); })
+    .then(function(rows){ crmNeedCalls=rows||[]; })
+    .catch(function(){ crmNeedCalls=crmNeedCalls||[]; })
+    .then(function(){ ncLoading=null; ncLoadedAt=Date.now(); return JSON.stringify(crmNeedCalls)!==before; });
+  return ncLoading;
+}
+function ncToday(){ return new Date().toLocaleDateString('en-CA',{timeZone:'America/New_York'}); }
+async function ncAuth(){ if(AUTH_ENABLED && authSession){ try{ await authRefreshIfNeeded(); }catch(e){} } }
+function ncFind(kind,id){ return (crmNeedCalls||[]).find(function(r){ return r.kind===kind && +r.record_id===+id; }); }
+function ncNiceDate(d){ var p=String(d).split('-'); return ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][+p[1]-1]+' '+(+p[2]); }
+function ncInner(kind,id){
+  var r=ncFind(kind,id), a="'"+kind+"',"+(+id);
+  var b='class="btn btn-sm" style="padding:1px 8px;font-size:12px;font-weight:700;vertical-align:middle;';
+  var pick='<input type="date" min="'+ncToday()+'" value="'+(r&&r.call_date?r.call_date:'')+'" aria-label="Call on this date" title="Call on this date" onchange="if(this.value&gt;=this.min)ncSet('+a+',this.value)" class="form-input" style="width:132px;padding:1px 6px;font-size:12px;vertical-align:middle">';
+  if(!r) return '<button type="button" '+b+'background:#ccfbf1;color:#0f766e;border:1px solid #5eead4" onclick="ncSet('+a+',\'\')">&#128204; Need Call</button> <span style="font-size:11px;color:var(--text3)">or on</span> '+pick;
+  return '<span style="font-size:12px;font-weight:800;color:#0f766e">&#128204; '+(r.call_date?'Call on '+ncNiceDate(r.call_date):'Need to call')+'</span> '
+    +'<button type="button" '+b+'background:#0f766e;color:#fff;border:1px solid #0f766e" onclick="ncCalled('+a+')">&#10003; Called</button> '
+    +pick+' <button type="button" '+b+'background:none;color:var(--text3);border:1px solid var(--border)" title="Remove without calling" onclick="ncRemove('+a+')">&#10005;</button>';
+}
+function ncSlotHTML(kind,id){
+  if(crmNeedCalls===null || Date.now()-ncLoadedAt>=60000) ncLoad().then(function(){ ncRefresh(kind,id); });
+  return '<div data-nc="'+kind+':'+(+id)+'" onclick="event.stopPropagation()" style="margin-top:6px;display:flex;gap:6px;align-items:center;flex-wrap:wrap">'+ncInner(kind,id)+'</div>';
+}
+function ncRefresh(kind,id){
+  document.querySelectorAll('[data-nc="'+kind+':'+(+id)+'"]').forEach(function(el){ el.innerHTML=ncInner(kind,id); });
+  if(activeSection==='outreach' && document.getElementById('nc-box')){ if(activeTab==='nationwide') renderNationwideTab(); else if(activeTab==='followups') renderFollowUpsTab(); }
+}
+async function ncSet(kind,id,date){
+  var row={kind:kind, record_id:+id, call_date:date||null, added_by:(currentUser&&currentUser.name)||''};
+  try{
+    await ncAuth();
+    var res=await fetch(SUPABASE_URL+'/rest/v1/'+NC_PATH+'?on_conflict=kind,record_id',{method:'POST',
+      headers:{'apikey':SUPABASE_KEY,'Authorization':'Bearer '+sbAuthToken(),'Content-Type':'application/json','Prefer':'resolution=merge-duplicates'},
+      body:JSON.stringify([row])});
+    if(!res.ok) throw new Error(await res.text());
+  }catch(e){ showToast('Could not save Need Call. Check connection.','error'); return; }
+  crmNeedCalls=(crmNeedCalls||[]).filter(function(r){ return !(r.kind===kind && +r.record_id===+id); }).concat([row]);
+  ncRefresh(kind,id);
+  showToast(date?'Call set for '+ncNiceDate(date):'Added to Need to Call','success');
+}
+async function ncRemove(kind,id){
+  try{ await ncAuth(); await sbFetch(NC_PATH+'?kind=eq.'+kind+'&record_id=eq.'+(+id),'DELETE'); }
+  catch(e){ showToast('Could not update Need Call. Check connection.','error'); return false; }
+  crmNeedCalls=(crmNeedCalls||[]).filter(function(r){ return !(r.kind===kind && +r.record_id===+id); });
+  ncRefresh(kind,id);
+  return true;
+}
+// Called: writes the history first, and clears the flag only if that saved.
+// Probate history goes in Notes (not the Send Log) and touches nothing else on the record.
+async function ncCalled(kind,id){
+  var by=(currentUser&&currentUser.name)||'';
+  var fail=function(){ showToast('Could not save the call. It is still on the list, try again.','error'); };
+  if(kind==='probate'){
+    var p=crmProbateById(id); if(!p){ fail(); return; }
+    try{
+      await ncAuth();
+      var cur=await sbFetch(PB_PATH+'?id=eq.'+(+id)+'&select=notes');
+      if(!cur||!cur.length){ fail(); return; }
+      var notes=(cur[0].notes?cur[0].notes+'\n':'')+'Called '+ncToday()+' ('+by+')';
+      await sbFetch(PB_PATH+'?id=eq.'+(+id),'PATCH',{notes:notes});
+      p.notes=notes;
+    }catch(e){ fail(); return; }
+  } else {
+    var l=(kind==='task'?jvLeads:leads).find(function(x){ return x.id===+id; });
+    if(!l){ fail(); return; }
+    var before=l.activityLog;
+    l.activityLog=(before||[]).concat([{type:'Called', by:by, at:new Date().toISOString(), note:'From Need to Call'}]);
+    var ok=await (kind==='task'?saveJVToSupabase(l):saveLeadToSupabase(l));
+    if(!ok){ l.activityLog=before; fail(); return; }
+    if(kind==='task') saveJV(); else lsSafeSet('crm_leads', JSON.stringify(leads));
+  }
+  var popupOpen=!!document.querySelector('#modal-container [data-nc="'+kind+':'+(+id)+'"]');
+  if(!(await ncRemove(kind,id))) return;
+  if(popupOpen){
+    if(kind==='probate') openProbateDetail(id);
+    else if(kind==='task') openJVDetail(id);
+    else { modalLead=leads.find(function(x){ return x.id===+id; }); renderDetailModal(); }
+  }
+  showToast('Marked as called','success');
+}
+// 2) A record moved between Leads and Tasks gets a new id: carry its flag along.
+async function ncMove(fromKind,fromId,toKind,toId){
+  await ncLoad(true);
+  var r=ncFind(fromKind,fromId); if(!r) return;
+  await ncSet(toKind,toId,r.call_date);
+  if(ncFind(toKind,toId)) await ncRemove(fromKind,fromId);
+}
+// The dashboard box. DMV = DMV/D4D leads + tasks + probate. Nationwide = Nationwide leads only.
+function ncBoxHTML(nationwideOnly){
+  var items=[];
+  (crmNeedCalls||[]).forEach(function(r){
+    var l, title, name, phone, open, tag;
+    if(r.kind==='probate'){
+      if(nationwideOnly) return;
+      l=crmProbateById(r.record_id); if(!l) return;
+      title=l.propertyAddress||l.decedentName; name=l.prName||l.decedentName; phone=l.skiptracePhone||l.prPhone; tag='PROBATE';
+      open="setSection('probate');setTimeout(function(){openProbateDetail("+(+l.id)+")},40)";
+    } else if(r.kind==='task'){
+      if(nationwideOnly) return;
+      l=jvLeads.find(function(x){ return x.id===+r.record_id; }); if(!l||l.deleted) return;
+      title=l.location||l.name; name=l.name; phone=l.phone; tag='TASK'; open='openJVDetail('+(+l.id)+')';
+    } else {
+      l=leads.find(function(x){ return x.id===+r.record_id; }); if(!l||l.deleted) return;
+      if((l.nationwide==='Yes')!==!!nationwideOnly) return;
+      title=l.address||l.name; name=l.name; phone=l.phone; tag=nationwideOnly?'NATIONWIDE':'DMV'; open='openDetail('+(+l.id)+')';
+    }
+    if(fuAssignee && l.assignedTo!==fuAssignee) return;
+    items.push({r:r, title:title, name:name, phone:String(phone||'').split('/')[0].trim(), open:open, tag:tag, cid:l.ghlContactId||''});
+  });
+  // Due first (late, then today), then the ones with no date, then future dates (soonest first).
+  var t=ncToday();
+  var key=function(x){ var d=x.r.call_date; return !d?'1':d<=t?'0'+d:'2'+d; };
+  items.sort(function(a,b){ return key(a)<key(b)?-1:key(a)>key(b)?1:0; });
+  var rows=items.map(function(x){
+    var late=x.r.call_date && x.r.call_date<ncToday();
+    var when=!x.r.call_date?'Need to call':late?'Was due '+ncNiceDate(x.r.call_date):x.r.call_date===ncToday()?'Call today':'Call on '+ncNiceDate(x.r.call_date);
+    return '<div class="followup-item" onclick="'+x.open+'" style="cursor:pointer;display:flex;flex-direction:row;gap:10px;align-items:center">'
+      +'<div style="flex:1;min-width:0;text-align:left"><div class="followup-item-addr" style="margin:0">'+esc(x.title||'No name')+'</div>'
+      +'<div class="followup-item-meta"><span style="font-size:9px;font-weight:900;color:var(--text3);border:1px solid var(--border);border-radius:4px;padding:1px 5px">'+x.tag+'</span><span>'+esc(x.name||'')+'</span>'
+      +(x.phone?'<a href="#" data-phone="'+esc(x.phone)+'" data-cid="'+esc(x.cid)+'" onclick="openGHL(this.dataset.phone,this.dataset.cid,event)" style="color:var(--accent);text-decoration:none">'+esc(x.phone)+' &#8599;</a>':'')+'</div>'
+      +'<div class="followup-item-date" style="color:'+(late?'#dc2626':'#0f766e')+'">'+when+(x.r.added_by?' &middot; added by '+esc(x.r.added_by):'')+'</div></div>'
+      +'<button type="button" class="btn btn-sm" style="background:#0f766e;color:#fff;border:1px solid #0f766e;font-weight:700;white-space:nowrap" onclick="event.stopPropagation();ncCalled(\''+x.r.kind+'\','+(+x.r.record_id)+')">&#10003; Called</button>'
+      +'</div>';
+  }).join('');
+  return '<div class="followup-group" id="nc-box" style="border:2px solid #0f766e">'
+    +'<div class="followup-group-header" style="background:#ccfbf1;color:#0f766e"><span>&#128222; Need to Call</span>'
+    +'<span style="background:#0f766e;color:#fff;border-radius:10px;padding:1px 8px;font-size:11px">'+items.length+'</span></div>'
+    +'<div style="max-height:360px;overflow-y:auto">'+(rows||'<div class="followup-empty">'+(crmNeedCalls===null?'Loading&#8230;':'No calls waiting')+'</div>')+'</div></div>';
+}
+
 // Clicking a phone opens the exact GHL contact. If we don't have the id yet (e.g. you
 // just created the contact in GHL after adding the lead), look it up right now.
 async function openGHL(phone, contactId, event){
@@ -6811,6 +6952,7 @@ function openProbateDetail(id){
       + '<div class="modal-subtitle" style="margin-top:4px">'+pbStateChip(p.state)+' <span style="color:var(--text3)">'+esc(p.county)+(p.caseNumber?' &middot; Estate #'+esc(p.caseNumber):'')+'</span> '+pbScorePill(p.score)+' '+pbSentBadge(p)+'</div></div>'
       + '<button class="modal-close-btn" onclick="closeModal()">&#10005;</button></div>'
     + '<div class="modal-body">'
+      + '<div style="margin-bottom:12px">'+ncSlotHTML('probate',p.id)+'</div>'
       + '<div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:14px">'
         + row('Candidate Property', p.propertyAddress?(esc(p.propertyAddress)+'<br>'+esc([p.propertyCity,p.propertyZip].filter(Boolean).join(' '))+' '+pbMatchBadge(p)+'<br>'+pwBtn([p.propertyAddress,p.propertyCity,p.propertyZip].filter(Boolean).join(', '))):'')
         + row('Assessed Value', p.assessedValue?pbMoney(p.assessedValue):'')
@@ -14395,6 +14537,7 @@ async function sendLeadToTask(id){
   }
   jvLeads.push(task);
   saveJV();
+  ncMove('lead',id,'task',newId);
   // Move the lead's checklist entries (crm_note_items) over to the new Task too (best-effort).
   try {
     await sbFetch(NCI_PATH+'?entity_type=eq.lead&entity_id=eq.'+l.id, 'PATCH',
@@ -14790,6 +14933,10 @@ function buildFollowUpQueueHTML(nationwideOnly){
 
   // DMV Follow-Up queue = DMV Leads + Tasks only. Nationwide Follow-Up queue = Nationwide Leads only.
   // These never mix -- kept as two separate calls so a Nationwide follow-up can never leak into the DMV queue.
+  ncLoad().then(function(changed){
+    if(changed && activeSection==='outreach'){ if(activeTab==='followups') renderFollowUpsTab(); else if(activeTab==='nationwide') renderNationwideTab(); }
+  });
+
   var allFU = [];
   if(nationwideOnly){
     leads.forEach(function(l){
@@ -14934,14 +15081,17 @@ function buildFollowUpQueueHTML(nationwideOnly){
     + '<div class="followup-grid">'
     + fuCard('Overdue', overdue, '#dc2626', '#fee2e2', '&#128308;')
     + fuCard('Due Today', dueToday, '#b45309', '#fef3c7', '&#128993;')
-    + fuCard('Next 3 Days', soon, '#0d9488', '#f0fdfa', '&#128994;')
+    + ncBoxHTML(nationwideOnly)
     + '</div>'
     + botFuSections()
-    + '<div class="followup-group" style="margin-top:14px">'
+    + '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:14px;margin-top:14px;align-items:start">'
+    + fuCard('Next 3 Days', soon, '#0d9488', '#f0fdfa', '&#128994;')
+    + '<div class="followup-group">'
     + '<div class="followup-group-header" style="background:var(--surface3);color:var(--text2)">'
     + '<span>&#128198; All Upcoming</span>'
     + '<span style="background:var(--text3);color:#fff;border-radius:10px;padding:1px 8px;font-size:11px">'+future.length+'</span>'
-    + '</div><div style="max-height:500px;overflow-y:auto">'+futureRows+'</div></div>'
+    + '</div><div style="max-height:420px;overflow-y:auto">'+futureRows+'</div></div>'
+    + '</div>'
     + '</div>';
 }
 
@@ -15142,7 +15292,7 @@ function renderDetailModal(){
           <div class="detail-section"><div class="detail-section-title">Property &amp; Contact</div>
             <div class="detail-grid">
               <div class="detail-item"><span class="detail-label">${isFbLead(l)?'Wholesaler':'Agent'}</span><span class="detail-val">${esc(l.name)||''}</span></div>
-              <div class="detail-item"><span class="detail-label">Phone</span><span class="detail-val">${l.phone?'<a href="#" data-phone="'+l.phone.split('/')[0].trim()+'" data-cid="'+(l.ghlContactId||'')+'" onclick="openGHL(this.dataset.phone,this.dataset.cid,event)" class="detail-link" title="'+(l.ghlContactId?'Open contact in GoHighLevel':'Copy number &amp; open GoHighLevel')+'">'+esc(l.phone)+' &#8599;</a>'+ghlCallBtn(l.ghlContactId):''}</span></div>
+              <div class="detail-item"><span class="detail-label">Phone</span><span class="detail-val">${l.phone?'<a href="#" data-phone="'+l.phone.split('/')[0].trim()+'" data-cid="'+(l.ghlContactId||'')+'" onclick="openGHL(this.dataset.phone,this.dataset.cid,event)" class="detail-link" title="'+(l.ghlContactId?'Open contact in GoHighLevel':'Copy number &amp; open GoHighLevel')+'">'+esc(l.phone)+' &#8599;</a>'+ghlCallBtn(l.ghlContactId):''}</span>${ncSlotHTML('lead',l.id)}</div>
               <div class="detail-item"><span class="detail-label">Offer</span><span class="detail-val" style="color:var(--accent);font-weight:700;font-size:15px">${formatMoney(l.offer)}</span></div>
               <div class="detail-item"><span class="detail-label">ARV</span><span class="detail-val" style="color:var(--green);font-weight:700;font-size:15px">${formatMoney(l.arv)}</span></div>
               <div class="detail-item"><span class="detail-label">Email</span><span class="detail-val">${l.contactEmail?'<a href="mailto:'+esc(l.contactEmail)+'" class="detail-link">'+esc(l.contactEmail)+'</a>':'<span style="color:var(--text4)">&#8212;</span>'}</span></div>
@@ -16059,7 +16209,7 @@ function openJVDetail(id){
   document.getElementById('modal-container').innerHTML='<div class="modal-overlay" onclick="overlayClick(event)"><div class="modal modal-lead-wide"><div class="modal-header"><div><div class="modal-title">'+esc(l.name||'JV Lead')+'</div><div class="modal-subtitle">'+scoreBadgeHTML(l.score)+' &middot; '+esc(l.location||l.address||'')+sentIndicatorHTML(l)+'</div>'+(l.location?'<div style="margin-top:4px;font-size:12px"><a href="'+buildZillowUrl(l.location)+'" target="_blank" class="detail-link">&#127968; View on Zillow &#8599;</a> <span style="color:var(--text3);font-size:11px">&middot;</span> <a href="'+buildRedfinUrl(l.location)+'" target="_blank" style="color:var(--text3);font-size:12px">Try Redfin</a> <span style="color:var(--text3);font-size:11px">&middot;</span> '+pwLink(l.location)+' '+dcCompLink('task',l.id)+'</div>':'')+'</div><button class="modal-close-btn" onclick="closeModal()">&#10005;</button></div><div class="modal-body modal-body-split"><div class="modal-main-col">'+(isPhoneUI()?ghlSmsSlotHTML('task',l.id):'')
     +dcrSlotHTML('task',l.id)
     +'<div class="form-section"><div class="detail-grid">'
-    +'<div class="detail-item"><span class="detail-label">Phone</span><span class="detail-val">'+(l.phone?'<a href="#" data-phone="'+l.phone+'" data-cid="'+(l.ghlContactId||'')+'" onclick="openGHL(this.dataset.phone,this.dataset.cid,event)" class="detail-link" title="'+(l.ghlContactId?'Open contact in GoHighLevel':'Copy number &amp; open GoHighLevel')+'">'+esc(l.phone)+' &#8599;</a>'+ghlCallBtn(l.ghlContactId):esc(l.phone||''))+(l.location?' <button class="btn btn-secondary btn-sm" style="padding:2px 8px;font-size:11px;margin-left:6px" onclick="crmFindNumber('+l.id+')" title="Find the first wireless number for this address (needs US VPN)">&#128269; Find #</button>':'')+'</span></div>'
+    +'<div class="detail-item"><span class="detail-label">Phone</span><span class="detail-val">'+(l.phone?'<a href="#" data-phone="'+l.phone+'" data-cid="'+(l.ghlContactId||'')+'" onclick="openGHL(this.dataset.phone,this.dataset.cid,event)" class="detail-link" title="'+(l.ghlContactId?'Open contact in GoHighLevel':'Copy number &amp; open GoHighLevel')+'">'+esc(l.phone)+' &#8599;</a>'+ghlCallBtn(l.ghlContactId):esc(l.phone||''))+(l.location?' <button class="btn btn-secondary btn-sm" style="padding:2px 8px;font-size:11px;margin-left:6px" onclick="crmFindNumber('+l.id+')" title="Find the first wireless number for this address (needs US VPN)">&#128269; Find #</button>':'')+'</span>'+ncSlotHTML('task',l.id)+'</div>'
     +'<div class="detail-item"><span class="detail-label">Email</span><span class="detail-val">'+(l.contactEmail?'<a href="mailto:'+esc(l.contactEmail)+'" class="detail-link">'+esc(l.contactEmail)+'</a>':'<span style="color:var(--text4)">&#8212;</span>')+'</span></div>'
     +'<div class="detail-item"><span class="detail-label">Asking Price</span><span class="detail-val" style="color:var(--accent);font-weight:700">'+esc(l.askingPrice||'')+'</span></div>'
     +'<div class="detail-item"><span class="detail-label">ARV</span><span class="detail-val" style="color:var(--green);font-weight:700">'+esc(l.arv||'')+'</span></div>'
@@ -16277,6 +16427,7 @@ async function jvMaybeMoveToDMV(t){
   var ok=await saveLeadToSupabase(lead);
   if(!ok){ showToast('Could not move to DMV Leads - task kept in Tasks. Try again.','error'); return; }
   leads.push(lead); save();
+  ncMove('task',t.id,'lead',lead.id);
   t.deleted=true; t.deletedAt=new Date().toISOString(); saveJV();
   saveJVToSupabase(t);
   try{ closeModal(); }catch(e){}
